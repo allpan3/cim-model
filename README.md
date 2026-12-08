@@ -39,10 +39,24 @@ sets, bit-parallel and bit-serial computation, and independently configurable
 signedness for the activation vector and each output lane's weights.
 [Behavioral model RTL](src/cim/cim_macro_model.sv)
 
+## Install the test tools
+
+Verilator generates C++ from the SystemVerilog testbench. GNU Make and a C++
+compiler build the simulator. The Python test runners use only the standard
+library.
+
+With Conda installed, run these commands from the repository root to install
+the tools in a local environment. In a new shell, repeat the activation step.
+
+```sh
+conda create --prefix ./.conda --override-channels -c conda-forge \
+    'verilator>=5.052,<6' make cxx-compiler python=3.12
+conda activate ./.conda
+```
+
 ## Run the tests
 
-With Python 3, Verilator 5, GNU Make, and a C++ compiler on your path, run
-both suites from the repository root.
+Run both suites from the repository root with the environment active.
 
 ```sh
 make -C test/unittest test-verilog TEST_ARGS='--jobs 4'
