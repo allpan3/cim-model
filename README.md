@@ -7,10 +7,10 @@ For a detailed specification of the model and its interface, see the
 
 ## Design hierarchy
 
-1. **Wrapper.** [`src/cim/cim_macro_wrapper.sv`](src/cim/cim_macro_wrapper.sv) defines the ports, parameters, and signaling rules that all macro implementations share.
-2. **Macro model.** [`src/cim/cim_macro_model.sv`](src/cim/cim_macro_model.sv) supports bit-parallel and bit-serial computation; [`src/cim/cim_macro_1.sv`](src/cim/cim_macro_1.sv) models an example bit-serial physical macro.
-3. **Adapter.** [`src/cim/cim_macro_1.sv`](src/cim/cim_macro_1.sv) also translates between the wrapper interface and a physical macro's ports, configurations, and signaling requirements.
-4. **CIM element.** [`src/cim/cim_element.sv`](src/cim/cim_element.sv) adapts the widths of operands A and B and returns C. Each input lane maps to one macro input channel. An output lane combines as many macro output channels as one B value needs.
+1. **Wrapper.** [`CIMIntMacroWrapper`](src/cim/cim_macro_wrapper.sv) defines the ports, parameters, and signaling rules that all macro implementations share.
+2. **Macro model.** [`CIMIntMacroModel`](src/cim/cim_macro_model.sv) supports bit-parallel and bit-serial computation. [`CIMVanillaMacro`](src/cim/cim_macro_1.sv) is an example that models a bit-serial physical macro.
+3. **Adapter.** [`CIMVanillaMacroAdapter`](src/cim/cim_macro_1.sv) translates between the wrapper interface and a physical macro's ports, configurations, and signaling requirements.
+4. **CIM element.** [`CIMIntElement`](src/cim/cim_element.sv) adapts the widths of operands A and B and returns C. Each input lane maps to one macro input channel. An output lane combines as many macro output channels as one B value needs.
 
 ## Install the test tools
 
