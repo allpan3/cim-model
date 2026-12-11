@@ -2,6 +2,9 @@
 
 These SystemVerilog models simulate compute-in-memory (CIM) macros that multiply an A vector by a B matrix.
 
+For a detailed specification of the model and its interface, see the
+[Voyager CIM model documentation](doc/cim-model.md).
+
 ## Design hierarchy
 
 1. **Wrapper.** `CIMIntMacroWrapper` defines the ports, parameters, and signaling rules that all macro implementations share.
