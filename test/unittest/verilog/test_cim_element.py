@@ -40,11 +40,11 @@ class Inst:
     mac_latency: int
     write_input_lanes: int
     iterations: int
-    mclk_period: int
+    cclk_period: int
     wclk_period: int
     input_lanes: int = 4
     output_lanes: int = 2
-    weight_sets: int = 2
+    num_sets: int = 2
     base_a_width: int = 4
     base_b_width: int = 4
     base_c_width: int = 10
@@ -63,7 +63,7 @@ CASES = (
         mac_latency=1,
         write_input_lanes=2,
         iterations=8,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
     ),
     Inst(
@@ -73,7 +73,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=8,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         a_width=9,
         expect_dropped_issue=True,
@@ -85,7 +85,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=8,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         output_lanes=2,
         b_width=8,
@@ -98,11 +98,11 @@ CASES = (
         mac_latency=3,
         write_input_lanes=1,
         iterations=10,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=11,
         input_lanes=5,
         output_lanes=3,
-        weight_sets=3,
+        num_sets=3,
         base_c_width=12,
         a_width=10,
         b_width=8,
@@ -115,7 +115,7 @@ CASES = (
         mac_latency=1,
         write_input_lanes=1,
         iterations=6,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=6,
         input_lanes=1,
         base_c_width=9,
@@ -127,10 +127,10 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=6,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         output_lanes=1,
-        weight_sets=1,
+        num_sets=1,
         b_width=16,
         expect_dropped_issue=False,
     ),
@@ -141,7 +141,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=8,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         output_lanes=2,
         b_width=12,
@@ -154,7 +154,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=8,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         a_width=3,
         expect_dropped_issue=False,
@@ -166,7 +166,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=8,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         a_width=5,
         expect_dropped_issue=True,
@@ -178,11 +178,11 @@ CASES = (
         mac_latency=5,
         write_input_lanes=5,
         iterations=10,
-        mclk_period=7,
+        cclk_period=7,
         wclk_period=11,
         input_lanes=5,
         output_lanes=2,
-        weight_sets=5,
+        num_sets=5,
         base_c_width=12,
         a_width=5,
         b_width=8,
@@ -195,7 +195,7 @@ CASES = (
         mac_latency=3,
         write_input_lanes=2,
         iterations=8,
-        mclk_period=4,
+        cclk_period=4,
         wclk_period=8,
         output_lanes=1,
         b_width=16,
@@ -208,7 +208,7 @@ CASES = (
         mac_latency=1,
         write_input_lanes=2,
         iterations=6,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         expect_dropped_issue=True,
     ),
@@ -219,7 +219,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=6,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         base_a_width=2,
         base_c_width=12,
@@ -233,11 +233,11 @@ CASES = (
         mac_latency=2,
         write_input_lanes=1,
         iterations=6,
-        mclk_period=7,
+        cclk_period=7,
         wclk_period=10,
         input_lanes=5,
         output_lanes=2,
-        weight_sets=3,
+        num_sets=3,
         base_a_width=3,
         base_c_width=12,
         a_width=11,
@@ -251,7 +251,7 @@ CASES = (
         mac_latency=1,
         write_input_lanes=2,
         iterations=5,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         a_width=1,
     ),
@@ -262,7 +262,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=5,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         base_a_width=3,
         base_c_width=12,
@@ -276,7 +276,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=5,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         base_a_width=3,
         base_c_width=12,
@@ -290,7 +290,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=5,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         base_a_width=3,
         base_c_width=12,
@@ -304,7 +304,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=5,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         output_lanes=2,
         b_width=12,
@@ -317,10 +317,10 @@ CASES = (
         mac_latency=2,
         write_input_lanes=1,
         iterations=4,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         input_lanes=1,
-        weight_sets=1,
+        num_sets=1,
         base_c_width=9,
         expect_dropped_issue=True,
     ),
@@ -331,7 +331,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=4,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         output_lanes=2,
         base_c_width=12,
@@ -347,7 +347,7 @@ CASES = (
         mac_latency=2,
         write_input_lanes=2,
         iterations=4,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         output_lanes=2,
         base_c_width=12,
@@ -363,11 +363,11 @@ CASES = (
         mac_latency=5,
         write_input_lanes=1,
         iterations=5,
-        mclk_period=7,
+        cclk_period=7,
         wclk_period=10,
         input_lanes=5,
         output_lanes=2,
-        weight_sets=5,
+        num_sets=5,
         base_a_width=3,
         base_c_width=12,
         a_width=11,
@@ -381,9 +381,9 @@ CASES = (
         mac_latency=3,
         write_input_lanes=1,
         iterations=6,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=5,
-        weight_sets=1,
+        num_sets=1,
         base_c_width=10,
         expect_dropped_issue=True,
         impl=IMPL_MACRO_1,
@@ -395,11 +395,11 @@ CASES = (
         mac_latency=3,
         write_input_lanes=1,
         iterations=5,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=6,
         input_lanes=8,
         output_lanes=3,
-        weight_sets=1,
+        num_sets=1,
         base_c_width=11,
         expect_dropped_issue=True,
         impl=IMPL_MACRO_1,
@@ -423,7 +423,7 @@ def impl_label(case: Inst) -> str:
 
 
 # Return the number of physical B slices represented by one logical output
-def weight_slices(case: Inst) -> int:
+def num_b_slices(case: Inst) -> int:
     return case.b_width // case.base_b_width
 
 
@@ -435,7 +435,7 @@ def minimum_base_c_width(case: Inst) -> int:
 
 # Catch parameter combinations that the shared SV harness cannot model correctly
 def validate_case(case: Inst) -> None:
-    if case.input_lanes <= 0 or case.output_lanes <= 0 or case.weight_sets <= 0:
+    if case.input_lanes <= 0 or case.output_lanes <= 0 or case.num_sets <= 0:
         raise ValueError(f"{case.name}: dimensions must be positive")
     if case.base_a_width <= 0 or case.base_b_width <= 0 or case.base_c_width <= 0:
         raise ValueError(f"{case.name}: base widths must be positive")
@@ -445,13 +445,13 @@ def validate_case(case: Inst) -> None:
         raise ValueError(f"{case.name}: WRITE_INPUT_LANES and MAC_LATENCY must be positive")
     if case.iterations <= 0:
         raise ValueError(f"{case.name}: iterations must be positive")
-    if case.mclk_period <= 1 or case.wclk_period <= 1:
+    if case.cclk_period <= 1 or case.wclk_period <= 1:
         raise ValueError(f"{case.name}: clock periods must be greater than one tick")
     if (case.input_lanes % case.write_input_lanes) != 0:
         raise ValueError(f"{case.name}: INPUT_LANES must be divisible by WRITE_INPUT_LANES")
     if (case.b_width % case.base_b_width) != 0:
         raise ValueError(f"{case.name}: B_WIDTH must be divisible by BASE_B_WIDTH")
-    if weight_slices(case) <= 0:
+    if num_b_slices(case) <= 0:
         raise ValueError(f"{case.name}: B_WIDTH must be at least BASE_B_WIDTH")
     if case.base_c_width < minimum_base_c_width(case):
         raise ValueError(f"{case.name}: BASE_C_WIDTH is too small for the macro wrapper")
@@ -470,14 +470,14 @@ def validate_case(case: Inst) -> None:
             raise ValueError(f"{case.name}: macro1 requires INPUT_LANES greater than one")
         if case.signed:
             raise ValueError(f"{case.name}: macro1 element cases must be unsigned")
-        if case.weight_sets != 1:
-            raise ValueError(f"{case.name}: macro1 requires WEIGHT_SETS=1")
+        if case.num_sets != 1:
+            raise ValueError(f"{case.name}: macro1 requires NUM_SETS=1")
         if case.write_input_lanes != 1:
             raise ValueError(f"{case.name}: macro1 requires WRITE_INPUT_LANES=1")
         if case.mac_latency < 3:
             raise ValueError(f"{case.name}: macro1 requires MAC_LATENCY >= 3")
-        if case.mclk_period != case.wclk_period:
-            raise ValueError(f"{case.name}: macro1 requires equal mclk and wclk periods")
+        if case.cclk_period != case.wclk_period:
+            raise ValueError(f"{case.name}: macro1 requires equal cclk and wclk periods")
         if case.a_width != case.base_a_width:
             raise ValueError(f"{case.name}: macro1 first-pass element cases require A_WIDTH == BASE_A_WIDTH")
         if case.b_width != case.base_b_width:
@@ -497,7 +497,7 @@ def tb_text(case: Inst) -> str:
   localparam int unsigned INPUT_LANES = {case.input_lanes};
   localparam int unsigned OUTPUT_LANES = {case.output_lanes};
   localparam int unsigned WRITE_INPUT_LANES = {case.write_input_lanes};
-  localparam int unsigned WEIGHT_SETS = {case.weight_sets};
+  localparam int unsigned NUM_SETS = {case.num_sets};
   localparam int unsigned BASE_A_WIDTH = {case.base_a_width};
   localparam int unsigned BASE_B_WIDTH = {case.base_b_width};
   localparam int unsigned BASE_C_WIDTH = {case.base_c_width};
@@ -508,7 +508,7 @@ def tb_text(case: Inst) -> str:
   localparam int unsigned A_WIDTH = {case.a_width};
   localparam int unsigned B_WIDTH = {case.b_width};
   localparam int unsigned NUM_ITERS = {case.iterations};
-  localparam int unsigned MCLK_PERIOD = {case.mclk_period};
+  localparam int unsigned CCLK_PERIOD = {case.cclk_period};
   localparam int unsigned WCLK_PERIOD = {case.wclk_period};
   localparam bit EXPECT_DROPPED_ISSUE = {sv_bit(case.expect_dropped_issue)};
   localparam int unsigned TEST_KIND = {case.test_kind};
