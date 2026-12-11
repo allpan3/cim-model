@@ -23,7 +23,7 @@ module CIMVanillaMacro #(
     output reg [DOUT_BITS-1:0] DOUT
 );
 // synthesis translate_off
-    logic [$clog2(A_BITS+1)-1:0] bit_cnt;
+    logic [$clog2(A_BITS+1)-1:0] bit_cnt = '0;
 
     logic [DIN_BITS-1:0] WSRAM [CIN];
     logic [DOUT_BITS-1:0] PSUM;
@@ -38,7 +38,7 @@ module CIMVanillaMacro #(
             bit_cnt <= (bit_cnt == A_BITS)? 1: bit_cnt + 1;
         end
         else begin
-            bit_cnt <= A_BITS;
+            bit_cnt <= '0;
         end
     end
 
@@ -62,12 +62,12 @@ module CIMVanillaMacro #(
         always @ (posedge CLK) begin
             if (~CEN) begin
                 PSUM[gv_i*PSUM_BITS +: PSUM_BITS] <=
-                    (bit_cnt == A_BITS)?
+                    ((bit_cnt == 0) || (bit_cnt == A_BITS))?
                         ADD_RES[gv_i] << (A_BITS-1):
                         (ADD_RES[gv_i] << (A_BITS-1)) +
                         (PSUM[gv_i*PSUM_BITS +: PSUM_BITS] >> 1);
-			DOUT[gv_i*PSUM_BITS +: PSUM_BITS] <= (bit_cnt == A_BITS)? PSUM[gv_i*PSUM_BITS +: PSUM_BITS]: DOUT[gv_i*PSUM_BITS +: PSUM_BITS];
             end
+			DOUT[gv_i*PSUM_BITS +: PSUM_BITS] <= (bit_cnt == A_BITS)? PSUM[gv_i*PSUM_BITS +: PSUM_BITS]: DOUT[gv_i*PSUM_BITS +: PSUM_BITS];
         end
     end
     endgenerate
@@ -86,7 +86,7 @@ module CIMVanillaMacroAdapter #(
     parameter int unsigned B_WIDTH = 4,
     parameter int unsigned C_WIDTH = 20,
     parameter int unsigned WRITE_CH_IN = 1,
-    parameter int unsigned MAC_LATENCY = 1,
+    parameter int unsigned MAC_LATENCY = 2,
     parameter cim_mode_t MODE = CIM_MODE_BIT_SERIAL,
     localparam int unsigned BITS_CH_IN = (CH_IN <= 1) ? 1 : $clog2(CH_IN),
     localparam int unsigned BITS_SET = (NUM_SETS <= 1) ? 1 : $clog2(NUM_SETS)
@@ -113,10 +113,7 @@ module CIMVanillaMacroAdapter #(
   localparam int unsigned BITS_A_BIT_IDX = (A_WIDTH <= 1) ? 1 : $clog2(A_WIDTH);
   localparam logic [BITS_A_BIT_IDX-1:0] A_LAST_IDX = BITS_A_BIT_IDX'(A_WIDTH - 1);
 
-  logic [BITS_A_BIT_IDX-1:0] active_bit_idx;
   logic [BITS_A_BIT_IDX-1:0] bit_idx = '0;
-  logic flush_pending = 1'b0;
-  logic internal_compute;
   logic [CH_IN-1:0] generic_in;
   logic [GENERIC_DIN_BITS-1:0] generic_din;
   logic [GENERIC_DOUT_BITS-1:0] generic_dout;
@@ -125,34 +122,16 @@ module CIMVanillaMacroAdapter #(
   logic generic_wen_n;
   logic generic_cen_n;
 
-  assign active_bit_idx = (init && cen) ? '0 : bit_idx;
-  assign internal_compute = cen || flush_pending;
   assign generic_clk = cclk | wclk;  // Vanilla macro has one shared write/compute clock
   assign generic_write_ch_in_idx = write_ch_in_idx;
   assign generic_wen_n = ~wen;
-  assign generic_cen_n = ~internal_compute;
+  assign generic_cen_n = ~cen;
 
   always_ff @(posedge cclk) begin
-    if (cen) begin
-      if (init) begin
-        if (A_WIDTH > 1) begin
-          bit_idx <= BITS_A_BIT_IDX'(1);
-        end else begin
-          bit_idx <= '0;
-        end
-        flush_pending <= (A_WIDTH == 1);
-      end else if (bit_idx == A_LAST_IDX) begin
-        bit_idx <= '0;
-        flush_pending <= 1'b1;
-      end else begin
-        bit_idx <= bit_idx + BITS_A_BIT_IDX'(1);
-        flush_pending <= 1'b0;
-      end
-    end else if (flush_pending) begin
+    if (!cen || (bit_idx == A_LAST_IDX)) begin
       bit_idx <= '0;
-      flush_pending <= 1'b0;
     end else begin
-      flush_pending <= 1'b0;
+      bit_idx <= bit_idx + BITS_A_BIT_IDX'(1);
     end
   end
 
@@ -160,7 +139,7 @@ module CIMVanillaMacroAdapter #(
     generic_in = '0;
     for (int chi = 0; chi < CH_IN; chi++) begin
       if (cen) begin
-        generic_in[chi] = a[chi][active_bit_idx];
+        generic_in[chi] = a[chi][bit_idx];
       end
     end
   end
@@ -187,25 +166,37 @@ module CIMVanillaMacroAdapter #(
       .DOUT(generic_dout)
   );
 
-  always_comb begin
-    for (int cho = 0; cho < CH_OUT; cho++) begin
-      c[cho] = C_WIDTH'(generic_dout[cho*GENERIC_PSUM_BITS +: GENERIC_PSUM_BITS]);
-    end
+  // The native macro updates DOUT one clock after the last A bit.
+  for (genvar cho = 0; cho < CH_OUT; cho++) begin : gen_c
+    assign c[cho] = C_WIDTH'(generic_dout[cho*GENERIC_PSUM_BITS +: GENERIC_PSUM_BITS]);
   end
 
-`ifndef SYNTHESIS
-  initial begin
-    if (NUM_SETS != 1) begin
+  generate
+    if (CH_IN <= 1) begin : gen_invalid_ch_in
+      $fatal(1, "CIMVanillaMacroAdapter: native WADDR requires CH_IN > 1");
+    end
+    if (NUM_SETS != 1) begin : gen_invalid_num_sets
       $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires NUM_SETS == 1");
     end
-    if (WRITE_CH_IN != 1) begin
+    if (WRITE_CH_IN != 1) begin : gen_invalid_write_ch_in
       $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires WRITE_CH_IN == 1");
     end
-    if (MODE != CIM_MODE_BIT_SERIAL) begin
+    if (MODE != CIM_MODE_BIT_SERIAL) begin : gen_invalid_mode
       $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires bit-serial mode");
     end
-    if (MAC_LATENCY < 3) begin
-      $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires MAC_LATENCY >= 3");
+    if (MAC_LATENCY != 2) begin : gen_invalid_mac_latency
+      $fatal(1, "CIMVanillaMacroAdapter: requires MAC_LATENCY == 2");
+    end
+  endgenerate
+
+`ifndef SYNTHESIS
+  // The native macro has no init pin. Each accepted word must start at its
+  // native boundary, including when two words arrive back to back.
+  import CIMExceptionPkg::*;
+  always @(posedge cclk) begin
+    if (cen && (init != (bit_idx == '0))) begin
+      report_macro_violation(EXCEPTION_TYPE_VANILLA_INIT_PHASE,
+          $sformatf("CIMVanillaMacroAdapter: init must mark the start of each A_WIDTH-bit native word (bit index %0d)", bit_idx));
     end
   end
 

@@ -463,6 +463,10 @@ task automatic finish_prepared_event(
         end
         pending_results_per_set[expected_set[seen]]--;
         seen++;
+      end else if ((INST_IMPL == CIM_MACRO_WRAPPER_IMPL_CIM_MACRO_1) && (seen > 0)) begin
+        if (c !== expected[seen - 1]) begin
+          $fatal(1, "%s: vanilla C changed between completed words at event %0d", CASE_NAME, event_count);
+        end
       end
     end
 
@@ -610,6 +614,28 @@ task automatic run_illegal_suite;
   end
 endtask
 
+// Exercise the native word boundary and single-set write/compute conflict.
+task automatic check_vanilla_exceptions;
+  tick_cclk_blocking();
+  cen = 1'b1;
+  init = 1'b1;
+  tick_cclk_blocking();
+  init = 1'b0;
+  repeat (A_WIDTH - 1) tick_cclk_blocking();
+  if (collected_exception_count() != 0) $fatal(1, "%s: a legal word was rejected", CASE_NAME);
+  tick_cclk_blocking();
+  require_illegal_suite_exception(EXCEPTION_TYPE_VANILLA_INIT_PHASE, "missing init at the next native word");
+  if (collected_exception_count() != 1) $fatal(1, "%s: expected one boundary violation", CASE_NAME);
+  drive_random_b_group(0, 0);
+  fork
+    tick_cclk_blocking();
+    tick_wclk_blocking();
+  join
+  require_illegal_suite_exception(EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION, "write and compute select set zero");
+  if (collected_exception_count() != 2) $fatal(1, "%s: expected one additional collision", CASE_NAME);
+  $finish;
+endtask
+
 // Bit-serial mode holds one A vector and B set for A_WIDTH cclk edges, while
 // still allowing safe background writes between and during those cycles
 task automatic run_serial;
@@ -658,6 +684,9 @@ task automatic run_serial;
         end
       end
 
+      // Launch the second word on the very next cclk edge, while the first result can still be in flight.
+      if ((op == 0) && (NUM_ITERS > 1)) continue;
+
       cen = 1'b0;
       while (seen < launched) begin
         peek_next_event(c_edge, w_edge, event_time);
@@ -702,7 +731,8 @@ initial begin
   start_waveform_dump();
   drive_defaults();
   if (TEST_KIND == TEST_EXCEPTION) begin
-    run_illegal_suite();
+    if (INST_IMPL == CIM_MACRO_WRAPPER_IMPL_CIM_MACRO_1) check_vanilla_exceptions();
+    else run_illegal_suite();
   end else begin
     check_test_params();
     // Dispatch to the mode-specific driver because serial and parallel launch rules differ

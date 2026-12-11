@@ -13,12 +13,14 @@ package CIMExceptionPkg;
   localparam string EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION = "SET_WRITE_COMPUTE_COLLISION";
   localparam string EXCEPTION_TYPE_WRITE_RANGE = "WRITE_RANGE";
   localparam string EXCEPTION_TYPE_WRITE_ALIGNMENT = "WRITE_ALIGNMENT";
+  localparam string EXCEPTION_TYPE_VANILLA_INIT_PHASE = "VANILLA_INIT_PHASE";
 
   bit seen_serial_init_without_compute;
   bit seen_serial_compute_drop;
   bit seen_set_write_compute_collision;
   bit seen_write_range;
   bit seen_write_alignment;
+  bit seen_vanilla_init_phase;
   int unsigned exception_count;
   int unsigned unknown_exception_type_count;
 
@@ -36,6 +38,8 @@ package CIMExceptionPkg;
         seen_write_range = 1'b1;
       end else if (exception_type == EXCEPTION_TYPE_WRITE_ALIGNMENT) begin
         seen_write_alignment = 1'b1;
+      end else if (exception_type == EXCEPTION_TYPE_VANILLA_INIT_PHASE) begin
+        seen_vanilla_init_phase = 1'b1;
       end else begin
         unknown_exception_type_count++;
       end
@@ -67,6 +71,8 @@ package CIMExceptionPkg;
         exception_type_seen = seen_write_range;
       end else if (exception_type == EXCEPTION_TYPE_WRITE_ALIGNMENT) begin
         exception_type_seen = seen_write_alignment;
+      end else if (exception_type == EXCEPTION_TYPE_VANILLA_INIT_PHASE) begin
+        exception_type_seen = seen_vanilla_init_phase;
       end else begin
         exception_type_seen = 1'b0;
       end

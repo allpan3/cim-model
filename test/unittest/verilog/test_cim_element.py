@@ -375,10 +375,59 @@ CASES = (
         expect_dropped_issue=True,
     ),
     Inst(
-        name="macro1_element_serial_unsigned_lat3_bk1_equal_clocks",
+        name="macro1_element_reset_mid_word_wide_b",
         mode=MODE_SERIAL,
         signed=False,
-        mac_latency=3,
+        mac_latency=2,
+        write_input_lanes=1,
+        iterations=6,
+        cclk_period=5,
+        wclk_period=5,
+        num_sets=1,
+        a_width=4,
+        b_width=8,
+        expect_dropped_issue=True,
+        test_kind=TEST_RESET_MID_OP,
+        impl=IMPL_MACRO_1,
+    ),
+    Inst(
+        name="macro1_element_serial_two_independent_a_words",
+        mode=MODE_SERIAL,
+        signed=False,
+        mac_latency=2,
+        write_input_lanes=1,
+        iterations=6,
+        cclk_period=5,
+        wclk_period=5,
+        num_sets=1,
+        base_a_width=2,
+        base_c_width=8,
+        a_width=4,
+        expect_dropped_issue=True,
+        impl=IMPL_MACRO_1,
+    ),
+    Inst(
+        name="macro1_element_serial_single_bit_back_to_back",
+        mode=MODE_SERIAL,
+        signed=False,
+        mac_latency=2,
+        write_input_lanes=1,
+        iterations=6,
+        cclk_period=5,
+        wclk_period=5,
+        num_sets=1,
+        input_lanes=3,
+        output_lanes=1,
+        base_a_width=1,
+        base_c_width=7,
+        a_width=1,
+        impl=IMPL_MACRO_1,
+    ),
+    Inst(
+        name="macro1_element_serial_unsigned_lat2_bk1_equal_clocks",
+        mode=MODE_SERIAL,
+        signed=False,
+        mac_latency=2,
         write_input_lanes=1,
         iterations=6,
         cclk_period=5,
@@ -389,10 +438,10 @@ CASES = (
         impl=IMPL_MACRO_1,
     ),
     Inst(
-        name="macro1_element_serial_unsigned_k8_lat3_bk1_equal_clocks",
+        name="macro1_element_serial_unsigned_k8_lat2_bk1_equal_clocks",
         mode=MODE_SERIAL,
         signed=False,
-        mac_latency=3,
+        mac_latency=2,
         write_input_lanes=1,
         iterations=5,
         cclk_period=6,
@@ -474,18 +523,12 @@ def validate_case(case: Inst) -> None:
             raise ValueError(f"{case.name}: macro1 requires NUM_SETS=1")
         if case.write_input_lanes != 1:
             raise ValueError(f"{case.name}: macro1 requires WRITE_INPUT_LANES=1")
-        if case.mac_latency < 3:
-            raise ValueError(f"{case.name}: macro1 requires MAC_LATENCY >= 3")
+        if case.mac_latency != 2:
+            raise ValueError(f"{case.name}: macro1 requires MAC_LATENCY == 2")
         if case.cclk_period != case.wclk_period:
             raise ValueError(f"{case.name}: macro1 requires equal cclk and wclk periods")
-        if case.a_width != case.base_a_width:
-            raise ValueError(f"{case.name}: macro1 first-pass element cases require A_WIDTH == BASE_A_WIDTH")
-        if case.b_width != case.base_b_width:
-            raise ValueError(f"{case.name}: macro1 first-pass element cases require B_WIDTH == BASE_B_WIDTH")
-        if case.base_c_width != minimum_base_c_width(case):
-            raise ValueError(f"{case.name}: macro1 first-pass element cases require exact BASE_C_WIDTH")
-        if case.test_kind != TEST_NORMAL:
-            raise ValueError(f"{case.name}: macro1 first-pass element cases must be normal tests")
+        if case.a_width > case.base_a_width and case.base_c_width > minimum_base_c_width(case):
+            raise ValueError(f"{case.name}: macro1 supports one A window per accumulation slice")
 
 
 # Emit a tiny top module that binds one parameter set to the element SV harness

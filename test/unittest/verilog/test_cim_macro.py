@@ -278,11 +278,11 @@ CASES = (
         c_width=11,
     ),
     Inst(
-        name="macro1_serial_unsigned_lat3_wb1_equal_clocks",
+        name="macro1_serial_unsigned_lat2_wb1_equal_clocks",
         mode=MODE_SERIAL,
         a_signed=False,
         b_signed_mask=0,
-        mac_latency=3,
+        mac_latency=2,
         write_ch_in=1,
         iterations=10,
         cclk_period=5,
@@ -292,11 +292,11 @@ CASES = (
         impl=IMPL_MACRO_1,
     ),
     Inst(
-        name="macro1_serial_unsigned_chin8_lat3_wb1_equal_clocks",
+        name="macro1_serial_unsigned_chin8_lat2_wb1_equal_clocks",
         mode=MODE_SERIAL,
         a_signed=False,
         b_signed_mask=0,
-        mac_latency=3,
+        mac_latency=2,
         write_ch_in=1,
         iterations=8,
         cclk_period=6,
@@ -305,6 +305,20 @@ CASES = (
         ch_out=3,
         num_sets=1,
         c_width=11,
+        impl=IMPL_MACRO_1,
+    ),
+    Inst(
+        name="macro1_illegal_word_boundary",
+        mode=MODE_SERIAL,
+        a_signed=False,
+        b_signed_mask=0,
+        mac_latency=2,
+        write_ch_in=1,
+        iterations=1,
+        cclk_period=5,
+        wclk_period=5,
+        num_sets=1,
+        test_kind=TEST_EXCEPTION,
         impl=IMPL_MACRO_1,
     ),
     Inst(
@@ -374,8 +388,8 @@ def validate_case(case: Inst) -> None:
             raise ValueError(f"{case.name}: macro1 requires NUM_SETS=1")
         if case.write_ch_in != 1:
             raise ValueError(f"{case.name}: macro1 requires WRITE_CH_IN=1")
-        if case.mac_latency < 3:
-            raise ValueError(f"{case.name}: macro1 requires MAC_LATENCY >= 3")
+        if case.mac_latency != 2:
+            raise ValueError(f"{case.name}: macro1 requires MAC_LATENCY == 2")
         if case.cclk_period != case.wclk_period:
             raise ValueError(f"{case.name}: macro1 requires equal cclk and wclk periods")
 

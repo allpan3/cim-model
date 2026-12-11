@@ -484,6 +484,9 @@ module CIMIntElement #(
   // ---------------------------------------------------------------------------
   // Check static element parameters during elaboration
   generate
+    if ((MACRO_IMPL == CIM_MACRO_WRAPPER_IMPL_CIM_MACRO_1) && (A_WINDOWS_PER_SLICE > 1)) begin : gen_invalid_vanilla_slice
+      $fatal(1, "CIMIntElement: the vanilla macro supports only one A window per accumulation slice");
+    end
     if (A_WIDTH == 0) begin : gen_invalid_a_width
       $fatal(1, "CIMIntElement: A_WIDTH must be positive");
     end
