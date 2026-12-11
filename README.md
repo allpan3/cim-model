@@ -9,20 +9,8 @@ For a detailed specification of the model and its interface, see the
 
 1. **Wrapper.** `CIMIntMacroWrapper` defines the ports, parameters, and signaling rules that all macro implementations share.
 2. **Macro model.** `CIMIntMacroModel` supports bit-parallel and bit-serial computation. `CIMVanillaMacro` is an example that models a bit-serial CIM macro.
-3. **Adaptor.** `CIMVanillaMacroAdapter` translates between the wrapper interface and the SRAM macro's pins.
+3. **Adapter.** `CIMVanillaMacroAdapter` translates between the wrapper interface and a physical macro's ports, configurations, and signaling requirements.
 4. **CIM element.** `CIMIntElement` adapts the widths of operands A and B and returns C. Each input lane maps to one macro input channel. An output lane combines as many macro output channels as one B value needs.
-
-Each B set is a `CH_IN × CH_OUT` matrix. `wset` selects the matrix to update. A write starts at the input channel selected by `write_ch_in_idx` and covers `WRITE_CH_IN` consecutive input channels across all output channels. `WRITE_CH_IN` must divide `CH_IN`, and the starting input channel must be a multiple of `WRITE_CH_IN`. The whole write must fit within `CH_IN`. `cset` selects the matrix multiplied by A. A simultaneous write and computation must select different sets.
-
-The vanilla adapter supports unsigned bit-serial computation with one B set,
-one input channel per write, and a shared clock. Each native A word takes
-`A_WIDTH` consecutive compute edges, with `init` high only on the first edge.
-The native macro publishes the result on the next edge. Wrapper C follows
-`DOUT` directly, giving `MAC_LATENCY = 2` when counted from the final bit
-inclusively. The next word can start on that edge or after any number of idle
-edges. `DOUT` holds the result until the next completed word.
-The element can combine separately initialized words into a wider A result.
-A vanilla accumulation slice must fit in one native word.
 
 ## Install the test tools
 
