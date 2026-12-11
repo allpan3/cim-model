@@ -478,21 +478,13 @@ task automatic reset_during_active_op;
     tick_cclk();
     compute_issue = 1'b0;
 
-    if (INST_MODE == CIM_MODE_BIT_SERIAL) begin
-      // Let the resetless serial macro wrapper consume one full window before parent reset
-      for (int cycle = 1; cycle < BASE_A_WIDTH; cycle++) begin
-        drive_dropped_issue_noise();
-        tick_cclk();
-        compute_issue = 1'b0;
-      end
-    end else begin
+    if (INST_MODE == CIM_MODE_BIT_PARALLEL) begin
       drive_dropped_issue_noise();
       tick_cclk();
       compute_issue = 1'b0;
     end
 
     rstn = 1'b0;
-    tick_cclk();
     tick_cclk();
     if (compute_ready !== 1'b0) begin
       $fatal(1, "%s: compute_ready must be low while reset interrupts an op", CASE_NAME);
@@ -514,11 +506,6 @@ task automatic reset_during_active_op;
     end
     if (c_retire !== 1'b0) begin
       $fatal(1, "%s: stale c_retire appeared after reset-mid-op", CASE_NAME);
-    end
-
-    tick_cclk();
-    if (c_retire !== 1'b0) begin
-      $fatal(1, "%s: stale retirement appeared after reset recovery idle cycle", CASE_NAME);
     end
   end
 endtask

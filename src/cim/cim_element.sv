@@ -66,7 +66,7 @@ module CIMIntElement #(
 ) (
     input  logic                          wclk,
     input  logic                          cclk,
-    input  logic                          rstn,
+    input  logic                          rstn,  // Hold low across a cclk edge to abort an operation. Stored B is retained.
 
     // Hold a and compute_set stable while compute_busy is high.
     input  logic [A_WIDTH-1:0]        a [INPUT_LANES],

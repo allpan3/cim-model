@@ -259,7 +259,7 @@ module CIMIntMacroWrapper #(
   end
 
   // Internal debug-only completion marker for standalone macro simulation
-  localparam int unsigned BITS_A_COUNT = (A_WIDTH <= 1) ? 1 : $clog2(A_WIDTH + 1);
+  localparam int unsigned BITS_A_COUNT = (A_WIDTH <= 1) ? 1 : $clog2(A_WIDTH);
   localparam int unsigned C_VALID_DELAY = (MAC_LATENCY <= 1) ? 0 : MAC_LATENCY - 1;
 
   logic c_valid;
@@ -268,16 +268,8 @@ module CIMIntMacroWrapper #(
   logic serial_result_input_valid;
   logic result_input_valid;
 
-  always_comb begin
-    serial_result_input_valid = 1'b0;
-    if (cen) begin
-      if (init) begin
-        serial_result_input_valid = (A_WIDTH == 1);
-      end else begin
-        serial_result_input_valid = (serial_bits_seen == BITS_A_COUNT'(A_WIDTH - 1));
-      end
-    end
-  end
+  assign serial_result_input_valid = cen && ((A_WIDTH == 1) ||
+      (!init && serial_bits_seen == BITS_A_COUNT'(A_WIDTH - 1)));
 
   assign result_input_valid = (MODE == CIM_MODE_BIT_SERIAL) ? serial_result_input_valid : cen;
 
@@ -287,7 +279,9 @@ module CIMIntMacroWrapper #(
 
   always @(posedge cclk) begin
     if (cen) begin
-      if (init || (serial_bits_seen == BITS_A_COUNT'(A_WIDTH))) begin
+      if (serial_result_input_valid) begin
+        serial_bits_seen <= '0;
+      end else if (init) begin
         serial_bits_seen <= BITS_A_COUNT'(1);
       end else begin
         serial_bits_seen <= serial_bits_seen + BITS_A_COUNT'(1);
@@ -324,37 +318,15 @@ module CIMIntMacroWrapper #(
     end
 
     if (MODE == CIM_MODE_BIT_SERIAL) begin : gen_serial_protocol_checker
-      logic compute_checker_prev;
-      logic compute_checker_active;
-      int unsigned compute_checker_cycles_left;
+      bit previous_cen;
 
-      initial begin
-        compute_checker_prev = 1'b0;
-        compute_checker_active = 1'b0;
-        compute_checker_cycles_left = 0;
-      end
-
-      // Bit-serial streams must present one consecutive compute cycle per A bit
+      // An idle edge can abandon a partial window (e.g. on element reset).
+      // The next accepted bit must start a fresh accumulation in that case.
       always @(posedge cclk) begin
-        compute_checker_prev <= cen;
-
-        if (init && cen) begin
-          compute_checker_active <= (A_WIDTH > 1);
-          compute_checker_cycles_left <= (A_WIDTH > 1) ? A_WIDTH - 1 : 0;
-        end else if (compute_checker_active) begin
-          if (!cen) begin
-            report_macro_violation(EXCEPTION_TYPE_SERIAL_COMPUTE_DROP, $sformatf("CIMIntMacroWrapper bit-serial protocol violation: cen deasserted before A_WIDTH (%0d) consecutive cycles completed", A_WIDTH));
-            compute_checker_active <= 1'b0;
-            compute_checker_cycles_left <= 0;
-          end else if (compute_checker_cycles_left <= 1) begin
-            compute_checker_active <= 1'b0;
-            compute_checker_cycles_left <= 0;
-          end else begin
-            compute_checker_cycles_left <= compute_checker_cycles_left - 1;
-          end
-        end else if (cen && !compute_checker_prev) begin
-          compute_checker_active <= (A_WIDTH > 1);
-          compute_checker_cycles_left <= (A_WIDTH > 1) ? A_WIDTH - 1 : 0;
+        previous_cen <= cen;
+        if (cen && !init && !previous_cen && serial_bits_seen != '0) begin
+          report_macro_violation(EXCEPTION_TYPE_SERIAL_COMPUTE_DROP,
+              "CIMIntMacroWrapper: init is required after interrupting a partial A window");
         end
       end
     end

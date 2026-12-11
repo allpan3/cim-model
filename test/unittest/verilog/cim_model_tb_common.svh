@@ -232,7 +232,7 @@ task automatic check_illegal_suite_exceptions;
     require_illegal_suite_exception(EXCEPTION_TYPE_SERIAL_INIT_WITHOUT_COMPUTE,
                                     "serial init asserted without cen");
     require_illegal_suite_exception(EXCEPTION_TYPE_SERIAL_COMPUTE_DROP,
-                                    "cen deasserted before A_WIDTH bits");
+                                    "partial A window resumed without init");
     require_illegal_suite_exception(EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION,
                                     "write and compute target the same B set");
     require_illegal_suite_exception(EXCEPTION_TYPE_WRITE_RANGE,
@@ -580,8 +580,11 @@ task automatic run_illegal_suite;
     init = 1'b1;
     tick_cclk_blocking();
     init = 1'b0;
+    repeat (A_WIDTH) tick_cclk_blocking();  // Interrupt the second window.
     cen = 1'b0;
     tick_cclk_blocking();
+    cen = 1'b1;
+    tick_cclk_blocking();  // Continuing the interrupted window is illegal.
 
     randomize_a();
     drive_random_b_group(0, 0);
