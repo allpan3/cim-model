@@ -32,7 +32,6 @@ module CIMIntMacroModel #(
     output logic [C_WIDTH-1:0]    c [CH_OUT]
 );
 // synthesis translate_off
-  import CIMExceptionPkg::*;
   // Stored B data
   logic [B_WIDTH-1:0] b_mem [NUM_SETS][CH_IN][CH_OUT];
 
@@ -50,24 +49,6 @@ module CIMIntMacroModel #(
   // B set selected for the current MAC operation
   logic [B_WIDTH-1:0] b_mac [CH_IN][CH_OUT];
   assign b_mac = b_mem[cset];
-
-  // Report model protocol violations as fatal unless a collection test asks to log and keep going
-  task automatic report_model_violation(input string exception_type, input string message);
-    begin
-      if ($test$plusargs("collect_exception_types")) begin
-        collect_exception(exception_type, message);
-      end else begin
-        $fatal(1, "%s", message);
-      end
-    end
-  endtask
-
-  // Simulation checker for weight-set write/MAC exclusion in the behavioral model
-  always @(posedge wclk) begin
-    if (wen && cen && (wset == cset)) begin
-      report_model_violation(EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION, $sformatf("CIMIntMacroModel weight-set protocol violation: write and MAC target set %0d while both enables are high", wset));
-    end
-  end
 
   // -- MAC logic
   generate

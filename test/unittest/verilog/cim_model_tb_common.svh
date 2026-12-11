@@ -10,7 +10,7 @@ import CIMExceptionPkg::*;
 
 localparam int unsigned TEST_NORMAL = 0;
 localparam int unsigned TEST_EXCEPTION = 1;
-localparam int unsigned ILLEGAL_SUITE_EXPECTED_EXCEPTION_COUNT = 3;
+localparam int unsigned ILLEGAL_SUITE_EXPECTED_EXCEPTION_COUNT = 5;
 logic                  wclk;
 logic                  cclk;
 logic [A_WIDTH-1:0]    a [CH_IN];
@@ -41,7 +41,7 @@ time next_w_edge;
 int active_wset;
 int write_base;
 int completed_set_updates;
-int overlapped_write_mac_events;
+int writes_during_compute;
 int parallel_init_noise_events;
 string waveform_path;
 
@@ -169,7 +169,7 @@ task automatic drive_defaults;
     active_wset = -1;
     write_base = 0;
     completed_set_updates = 0;
-    overlapped_write_mac_events = 0;
+    writes_during_compute = 0;
     parallel_init_noise_events = 0;
 
     for (int set_idx = 0; set_idx < NUM_SETS; set_idx++) begin
@@ -235,6 +235,10 @@ task automatic check_illegal_suite_exceptions;
                                     "cen deasserted before A_WIDTH bits");
     require_illegal_suite_exception(EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION,
                                     "write and compute target the same B set");
+    require_illegal_suite_exception(EXCEPTION_TYPE_WRITE_RANGE,
+                                    "last input channel plus write width exceeds CH_IN");
+    require_illegal_suite_exception(EXCEPTION_TYPE_WRITE_ALIGNMENT,
+                                    "in-range start is between write-block boundaries");
 
     if (collected_exception_count() != ILLEGAL_SUITE_EXPECTED_EXCEPTION_COUNT) begin
       $fatal(1, "%s: collected %0d DUT exception(s), expected %0d",
@@ -424,10 +428,9 @@ task automatic finish_prepared_event(
     #1;
     tb_now = event_time + 1;
 
-    // Count coverage when a write edge occurs while any launched MAC has not
-    // produced its result yet. This includes pipeline latency after cen is low
-    if (w_edge && wen && (launched > seen)) begin
-      overlapped_write_mac_events++;
+    // Both ports accepted work on the same edge, using different B sets.
+    if (w_edge && c_edge && wen && cen && (wset != cset)) begin
+      writes_during_compute++;
     end
 
     // A prepared write is considered complete after the wclk edge has fired
@@ -496,6 +499,17 @@ task automatic run_idle_event(input int launched, inout int seen, inout int even
   end
 endtask
 
+// For a multi-set case, fill a B set and launch the first operation on a shared
+// rising edge. The write driver selects a different set on that same edge.
+task automatic start_compute_traffic(inout int seen, inout int event_count);
+  init_scheduler();
+  if (NUM_SETS > 1) begin
+    while ((completed_set_updates == 0) || (next_c_edge != next_w_edge)) begin
+      run_idle_event(0, seen, event_count);
+    end
+  end
+endtask
+
 // Bit-parallel mode can launch a new MAC on every cclk edge when a valid set is
 // available. Background writes continue on safe sets in parallel
 task automatic run_parallel;
@@ -511,7 +525,7 @@ task automatic run_parallel;
     launched = 0;
     seen = 0;
     event_count = 0;
-    init_scheduler();
+    start_compute_traffic(seen, event_count);
 
     while ((launched < NUM_ITERS) || (seen < launched)) begin
       // Find what is the next event
@@ -578,6 +592,15 @@ task automatic run_illegal_suite;
     wen = 1'b0;
     cen = 1'b0;
 
+    // The last aligned block is legal. The next two writes violate alignment and range respectively.
+    drive_random_b_group(0, CH_IN - WRITE_CH_IN);
+    tick_wclk_blocking();
+    drive_random_b_group(0, 1);
+    tick_wclk_blocking();
+    drive_random_b_group(0, CH_IN - 1);
+    tick_wclk_blocking();
+    wen = 1'b0;
+
     check_illegal_suite_exceptions();
     $display("[pass] %s illegal suite captured expected DUT exception types", CASE_NAME);
     $finish;
@@ -599,7 +622,7 @@ task automatic run_serial;
     launched = 0;
     seen = 0;
     event_count = 0;
-    init_scheduler();
+    start_compute_traffic(seen, event_count);
 
     for (int op = 0; op < NUM_ITERS; op++) begin
       selected_cset = choose_cset();
@@ -665,8 +688,8 @@ task automatic check_stress_coverage;
         $fatal(1, "%s: no background set updates completed", CASE_NAME);
       end
       // A passing multi-set test should include true write/MAC overlap
-      if (overlapped_write_mac_events == 0) begin
-        $fatal(1, "%s: no write overlapped a pending MAC", CASE_NAME);
+      if (writes_during_compute == 0) begin
+        $fatal(1, "%s: no coincident write and compute edges on different B sets", CASE_NAME);
       end
     end
   end

@@ -11,10 +11,14 @@ package CIMExceptionPkg;
   localparam string EXCEPTION_TYPE_SERIAL_INIT_WITHOUT_COMPUTE = "SERIAL_INIT_WITHOUT_COMPUTE";
   localparam string EXCEPTION_TYPE_SERIAL_COMPUTE_DROP = "SERIAL_COMPUTE_DROP";
   localparam string EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION = "SET_WRITE_COMPUTE_COLLISION";
+  localparam string EXCEPTION_TYPE_WRITE_RANGE = "WRITE_RANGE";
+  localparam string EXCEPTION_TYPE_WRITE_ALIGNMENT = "WRITE_ALIGNMENT";
 
   bit seen_serial_init_without_compute;
   bit seen_serial_compute_drop;
   bit seen_set_write_compute_collision;
+  bit seen_write_range;
+  bit seen_write_alignment;
   int unsigned exception_count;
   int unsigned unknown_exception_type_count;
 
@@ -28,10 +32,25 @@ package CIMExceptionPkg;
         seen_serial_compute_drop = 1'b1;
       end else if (exception_type == EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION) begin
         seen_set_write_compute_collision = 1'b1;
+      end else if (exception_type == EXCEPTION_TYPE_WRITE_RANGE) begin
+        seen_write_range = 1'b1;
+      end else if (exception_type == EXCEPTION_TYPE_WRITE_ALIGNMENT) begin
+        seen_write_alignment = 1'b1;
       end else begin
         unknown_exception_type_count++;
       end
       $display("[exception:%s] %s", exception_type, message);
+    end
+  endtask
+
+  // Report macro protocol violations as fatal unless a collection test asks to log and keep going
+  task automatic report_macro_violation(input string exception_type, input string message);
+    begin
+      if ($test$plusargs("collect_exception_types")) begin
+        collect_exception(exception_type, message);
+      end else begin
+        $fatal(1, "%s", message);
+      end
     end
   endtask
 
@@ -44,6 +63,10 @@ package CIMExceptionPkg;
         exception_type_seen = seen_serial_compute_drop;
       end else if (exception_type == EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION) begin
         exception_type_seen = seen_set_write_compute_collision;
+      end else if (exception_type == EXCEPTION_TYPE_WRITE_RANGE) begin
+        exception_type_seen = seen_write_range;
+      end else if (exception_type == EXCEPTION_TYPE_WRITE_ALIGNMENT) begin
+        exception_type_seen = seen_write_alignment;
       end else begin
         exception_type_seen = 1'b0;
       end
@@ -92,12 +115,16 @@ module CIMIntMacroWrapper #(
     input  logic                  init,                    // Bit-serial: marks the first partial result when cen is high; ignored by bit-parallel
     input  logic                  a_signed,
     input  logic                  b_signed [CH_OUT],       // Each output channel can have different signedness, which is needed to support wider signed B computation
-    input  logic [BITS_CH_IN-1:0] write_ch_in_idx, // First input channel in the block
+    input  logic [BITS_CH_IN-1:0] write_ch_in_idx, // First input channel in the block, a multiple of WRITE_CH_IN
     input  logic [BITS_SET-1:0]   wset,                    // B set selected for writing
     input  logic [BITS_SET-1:0]   cset,                    // B set selected for computation
     output logic [C_WIDTH-1:0]    c [CH_OUT]
 );
 `ifndef SYNTHESIS
+  // The complete write must fit, including for a non-power-of-two CH_IN.
+  wire write_fits = int'(write_ch_in_idx) <= CH_IN - WRITE_CH_IN;
+  wire write_aligned = (int'(write_ch_in_idx) % WRITE_CH_IN) == 0;
+  wire sim_wen = wen && write_fits && write_aligned;
   import CIMExceptionPkg::*;
 `endif
 
@@ -118,7 +145,11 @@ module CIMIntMacroWrapper #(
           .cclk(cclk),
           .a(a),
           .b(b),
+`ifdef SYNTHESIS
           .wen(wen),
+`else
+          .wen(sim_wen),
+`endif
           .cen(cen),
           .init(init),
           .a_signed(a_signed),
@@ -144,7 +175,11 @@ module CIMIntMacroWrapper #(
           .cclk(cclk),
           .a(a),
           .b(b),
+`ifdef SYNTHESIS
           .wen(wen),
+`else
+          .wen(sim_wen),
+`endif
           .cen(cen),
           .init(init),
           .a_signed(a_signed),
@@ -208,16 +243,20 @@ module CIMIntMacroWrapper #(
   endgenerate
 
 `ifndef SYNTHESIS
-  // Report macro protocol violations as fatal unless a collection test asks to log and keep going
-  task automatic report_macro_violation(input string exception_type, input string message);
-    begin
-      if ($test$plusargs("collect_exception_types")) begin
-        collect_exception(exception_type, message);
-      end else begin
-        $fatal(1, "%s", message);
-      end
+  always @(posedge wclk) begin
+    if (wen && !write_fits) begin
+      report_macro_violation(EXCEPTION_TYPE_WRITE_RANGE,
+          $sformatf("CIMIntMacroWrapper: B write of %0d input channels starting at %0d exceeds CH_IN=%0d",
+                    WRITE_CH_IN, write_ch_in_idx, CH_IN));
+    end else if (wen && !write_aligned) begin
+      report_macro_violation(EXCEPTION_TYPE_WRITE_ALIGNMENT,
+          $sformatf("CIMIntMacroWrapper: write_ch_in_idx=%0d must be a multiple of WRITE_CH_IN=%0d",
+                    write_ch_in_idx, WRITE_CH_IN));
+    end else if (sim_wen && cen && (wset == cset)) begin
+      report_macro_violation(EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION,
+          $sformatf("CIMIntMacroWrapper: write and compute both select B set %0d", wset));
     end
-  endtask
+  end
 
   // Internal debug-only completion marker for standalone macro simulation
   localparam int unsigned BITS_A_COUNT = (A_WIDTH <= 1) ? 1 : $clog2(A_WIDTH + 1);

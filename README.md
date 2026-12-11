@@ -9,7 +9,7 @@ These SystemVerilog models simulate compute-in-memory (CIM) macros that multiply
 3. **Adaptor.** `CIMVanillaMacroAdapter` translates between the wrapper interface and the SRAM macro's pins.
 4. **CIM element.** `CIMIntElement` adapts the widths of operands A and B and returns C. Each input lane maps to one macro input channel. An output lane combines as many macro output channels as one B value needs.
 
-Each B set is a `CH_IN × CH_OUT` matrix. `wset` selects the matrix to update. A write starts at the input channel selected by `write_ch_in_idx` and covers `WRITE_CH_IN` consecutive input channels across all output channels. `WRITE_CH_IN` must divide `CH_IN`. `cset` selects the matrix multiplied by A. A simultaneous write and computation must select different sets.
+Each B set is a `CH_IN × CH_OUT` matrix. `wset` selects the matrix to update. A write starts at the input channel selected by `write_ch_in_idx` and covers `WRITE_CH_IN` consecutive input channels across all output channels. `WRITE_CH_IN` must divide `CH_IN`, and the starting input channel must be a multiple of `WRITE_CH_IN`. The whole write must fit within `CH_IN`. `cset` selects the matrix multiplied by A. A simultaneous write and computation must select different sets.
 
 ## Install the test tools
 
