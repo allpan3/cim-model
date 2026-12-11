@@ -23,12 +23,11 @@ A vanilla accumulation slice must fit in one native word.
 
 ## Install the test tools
 
-Verilator generates C++ from the SystemVerilog testbench. GNU Make and a C++
-compiler build the simulator. The Python test runners use only the standard
-library.
+- GNU Make and a C++ compiler
+- Verilator 5.052 or later in the 5.x series
+- Python 3.12 or later
 
-With Conda installed, run these commands from the repository root to install
-the tools in a local environment. In a new shell, repeat the activation step.
+If you'd like to manage the dependencies locally, from the repository root, create and activate a local Conda environment.
 
 ```sh
 conda create --prefix ./.conda --override-channels -c conda-forge \
@@ -38,20 +37,20 @@ conda activate ./.conda
 
 ## Run the tests
 
-Run both suites from the repository root with the environment active.
+With the environment active, run both suites from the repository root.
 
 ```sh
 make -C test/unittest test-verilog TEST_ARGS='--jobs 4'
 ```
 
-The macro suite checks arithmetic and protocol violations. The element suite
-checks operand slicing, result timing, and reset during an operation. To run
-one case and save its waveform, use the suite script directly.
+The macro suite checks arithmetic results and verifies that the wrapper and model report protocol violations. The element
+suite checks operand slicing, result timing, and reset during computation.
+To capture a VCD waveform for one element test, run the case with a single seed.
 
 ```sh
 python3 test/unittest/verilog/test_cim_element.py \
     --case generic_element_parallel_base_unsigned --init-seed-count 1 --waveform
 ```
 
-The runners write build products, simulation logs, and requested VCD waveforms
-under `test/unittest/build/verilog/`.
+Each case writes its build files, logs, and optional waveforms under
+`test/unittest/build/verilog/<suite>/<case>/`.
