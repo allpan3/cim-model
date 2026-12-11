@@ -1,8 +1,8 @@
 // Common CIMIntMacroWrapper unit-test harness code
 // Include this inside a generated test module after defining the localparams below:
-// CASE_NAME, INPUT_LANES, OUTPUT_LANES, WEIGHT_SETS, A_WIDTH, B_WIDTH, C_WIDTH, WRITE_INPUT_LANES,
+// CASE_NAME, CH_IN, CH_OUT, NUM_SETS, A_WIDTH, B_WIDTH, C_WIDTH, WRITE_CH_IN,
 // MAC_LATENCY, INST_MODE, INST_IMPL, A_SIGNED, B_SIGNED_MASK, IS_SERIAL, NUM_ITERS,
-// MCLK_PERIOD, WCLK_PERIOD, and TEST_KIND
+// CCLK_PERIOD, WCLK_PERIOD, and TEST_KIND
 
 import CIMExceptionPkg::*;
 
@@ -12,35 +12,35 @@ localparam int unsigned TEST_NORMAL = 0;
 localparam int unsigned TEST_EXCEPTION = 1;
 localparam int unsigned ILLEGAL_SUITE_EXPECTED_EXCEPTION_COUNT = 3;
 logic                  wclk;
-logic                  mclk;
-logic [A_WIDTH-1:0]    a [INPUT_LANES];
-logic [B_WIDTH-1:0]    b [WRITE_INPUT_LANES][OUTPUT_LANES];
+logic                  cclk;
+logic [A_WIDTH-1:0]    a [CH_IN];
+logic [B_WIDTH-1:0]    b [WRITE_CH_IN][CH_OUT];
 logic                  wen;
-logic                  mac;
+logic                  cen;
 logic                  init;
 logic                  a_signed;
-logic                  b_signed [OUTPUT_LANES];
-logic [INPUT_INDEX_WIDTH-1:0] write_input_index;
-logic [SET_INDEX_WIDTH-1:0]   write_set;
-logic [SET_INDEX_WIDTH-1:0]   compute_set;
-logic [C_WIDTH-1:0]    c [OUTPUT_LANES];
+logic                  b_signed [CH_OUT];
+logic [BITS_CH_IN-1:0] write_ch_in_idx;
+logic [BITS_SET-1:0]   wset;
+logic [BITS_SET-1:0]   cset;
+logic [C_WIDTH-1:0]    c [CH_OUT];
 
-// Reference state used by the self-checker. Rows start invalid and become
-// usable only after the write scheduler has completed all write groups for that row
-logic [B_WIDTH-1:0] model_weights [WEIGHT_SETS][INPUT_LANES][OUTPUT_LANES];
-logic [C_WIDTH-1:0] expected [NUM_ITERS][OUTPUT_LANES];
-int expected_row [NUM_ITERS];
-bit row_valid [WEIGHT_SETS];
-int row_mac_pending [WEIGHT_SETS];
+// Reference state used by the self-checker. Sets start invalid and become
+// usable only after the write scheduler has completed all write groups for that set
+logic [B_WIDTH-1:0] model_b [NUM_SETS][CH_IN][CH_OUT];
+logic [C_WIDTH-1:0] expected [NUM_ITERS][CH_OUT];
+int expected_set [NUM_ITERS];
+bit set_valid [NUM_SETS];
+int pending_results_per_set [NUM_SETS];
 
-// Event scheduler state for independent mclk/wclk periods. The two clocks may
+// Event scheduler state for independent cclk/wclk periods. The two clocks may
 // be equal, divisible, or relatively prime depending on the generated case
 time tb_now;
-time next_m_edge;
+time next_c_edge;
 time next_w_edge;
-int write_row;
+int active_wset;
 int write_base;
-int completed_row_updates;
+int completed_set_updates;
 int overlapped_write_mac_events;
 int parallel_init_noise_events;
 string waveform_path;
@@ -54,36 +54,36 @@ logic checker_result_input_valid;
 logic checker_result_valid = 1'b0;
 
 CIMIntMacroWrapper #(
-    .INPUT_LANES(INPUT_LANES),
-    .OUTPUT_LANES(OUTPUT_LANES),
-    .WEIGHT_SETS(WEIGHT_SETS),
+    .CH_IN(CH_IN),
+    .CH_OUT(CH_OUT),
+    .NUM_SETS(NUM_SETS),
     .A_WIDTH(A_WIDTH),
     .B_WIDTH(B_WIDTH),
     .C_WIDTH(C_WIDTH),
-    .WRITE_INPUT_LANES(WRITE_INPUT_LANES),
+    .WRITE_CH_IN(WRITE_CH_IN),
     .MAC_LATENCY(MAC_LATENCY),
     .MODE(INST_MODE),
     .IMPL(INST_IMPL)
 ) dut (
     .wclk(wclk),
-    .mclk(mclk),
+    .cclk(cclk),
     .a(a),
     .b(b),
     .wen(wen),
-    .mac(mac),
+    .cen(cen),
     .init(init),
     .a_signed(a_signed),
     .b_signed(b_signed),
-    .write_input_index(write_input_index),
-    .write_set(write_set),
-    .compute_set(compute_set),
+    .write_ch_in_idx(write_ch_in_idx),
+    .wset(wset),
+    .cset(cset),
     .c(c)
 );
 
 // Track the static result timing expected from the public macro wrapper protocol
 always_comb begin
   checker_serial_result_input_valid = 1'b0;
-  if (mac) begin
+  if (cen) begin
     if (init) begin
       checker_serial_result_input_valid = (A_WIDTH == 1);
     end else begin
@@ -92,10 +92,10 @@ always_comb begin
   end
 end
 
-assign checker_result_input_valid = IS_SERIAL ? checker_serial_result_input_valid : mac;
+assign checker_result_input_valid = IS_SERIAL ? checker_serial_result_input_valid : cen;
 
-always_ff @(posedge mclk) begin
-  if (mac) begin
+always_ff @(posedge cclk) begin
+  if (cen) begin
     if (init || (checker_serial_bits_seen == BITS_A_COUNT'(A_WIDTH))) begin
       checker_serial_bits_seen <= BITS_A_COUNT'(1);
     end else begin
@@ -106,13 +106,13 @@ end
 
 generate
   if (C_VALID_DELAY == 0) begin : gen_checker_valid_no_delay
-    always_ff @(posedge mclk) begin
+    always_ff @(posedge cclk) begin
       checker_result_valid <= checker_result_input_valid;
     end
   end else begin : gen_checker_valid_pipe
     logic checker_result_valid_pipe [C_VALID_DELAY] = '{default: 1'b0};
 
-    always_ff @(posedge mclk) begin
+    always_ff @(posedge cclk) begin
       checker_result_valid_pipe[0] <= checker_result_input_valid;
       for (int stage = 1; stage < C_VALID_DELAY; stage++) begin
         checker_result_valid_pipe[stage] <= checker_result_valid_pipe[stage-1];
@@ -132,7 +132,7 @@ task automatic start_waveform_dump;
   end
 endtask
 
-// Interpret an activation according to the generated A signedness
+// Interpret an A value according to the generated A signedness
 function automatic longint signed decode_a(input logic [A_WIDTH-1:0] value);
   logic signed [A_WIDTH-1:0] signed_value;
   begin
@@ -141,50 +141,50 @@ function automatic longint signed decode_a(input logic [A_WIDTH-1:0] value);
   end
 endfunction
 
-// Interpret a stored weight according to this output channel's signedness
-function automatic longint signed decode_b(input logic [B_WIDTH-1:0] value, input int output_index);
+// Interpret a stored B value according to this output channel's signedness
+function automatic longint signed decode_b(input logic [B_WIDTH-1:0] value, input int cho);
   logic signed [B_WIDTH-1:0] signed_value;
   begin
     signed_value = value;
-    decode_b = B_SIGNED_MASK[output_index] ? longint'(signed_value) : longint'(value);
+    decode_b = B_SIGNED_MASK[cho] ? longint'(signed_value) : longint'(value);
   end
 endfunction
 
-// Reset all driven signals and scoreboard state before loading weights
+// Reset all driven signals and scoreboard state before loading B
 task automatic drive_defaults;
   begin
     wclk = 1'b0;
-    mclk = 1'b0;
+    cclk = 1'b0;
     wen = 1'b0;
-    mac = 1'b0;
+    cen = 1'b0;
     init = 1'b0;
     a_signed = A_SIGNED;
-    write_input_index = '0;
-    write_set = '0;
-    compute_set = '0;
+    write_ch_in_idx = '0;
+    wset = '0;
+    cset = '0;
     init_rng_from_plusarg();
     tb_now = 0;
-    next_m_edge = 0;
+    next_c_edge = 0;
     next_w_edge = 0;
-    write_row = -1;
+    active_wset = -1;
     write_base = 0;
-    completed_row_updates = 0;
+    completed_set_updates = 0;
     overlapped_write_mac_events = 0;
     parallel_init_noise_events = 0;
 
-    for (int row = 0; row < WEIGHT_SETS; row++) begin
-      row_valid[row] = 1'b0;
-      row_mac_pending[row] = 0;
+    for (int set_idx = 0; set_idx < NUM_SETS; set_idx++) begin
+      set_valid[set_idx] = 1'b0;
+      pending_results_per_set[set_idx] = 0;
     end
-    for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-      b_signed[output_index] = B_SIGNED_MASK[output_index];
+    for (int cho = 0; cho < CH_OUT; cho++) begin
+      b_signed[cho] = B_SIGNED_MASK[cho];
     end
-    for (int input_index = 0; input_index < INPUT_LANES; input_index++) begin
-      a[input_index] = '0;
+    for (int chi = 0; chi < CH_IN; chi++) begin
+      a[chi] = '0;
     end
-    for (int lane = 0; lane < WRITE_INPUT_LANES; lane++) begin
-      for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-        b[lane][output_index] = '0;
+    for (int ch_offset = 0; ch_offset < WRITE_CH_IN; ch_offset++) begin
+      for (int cho = 0; cho < CH_OUT; cho++) begin
+        b[ch_offset][cho] = '0;
       end
     end
     #1;
@@ -198,11 +198,11 @@ task automatic check_test_params;
   end
 endtask
 
-// Pulse mclk once during blocking setup phases such as init assertion
-task automatic tick_mclk_blocking;
+// Pulse cclk once during blocking setup phases such as init assertion
+task automatic tick_cclk_blocking;
   begin
-    #1 mclk = 1'b1;
-    #1 mclk = 1'b0;
+    #1 cclk = 1'b1;
+    #1 cclk = 1'b0;
     #1;
   end
 endtask
@@ -229,12 +229,12 @@ endtask
 // Verify exactly the runtime exception types this suite intentionally triggers
 task automatic check_illegal_suite_exceptions;
   begin
-    require_illegal_suite_exception(EXCEPTION_TYPE_SERIAL_INIT_WITHOUT_MAC,
-                                    "serial init asserted without mac");
-    require_illegal_suite_exception(EXCEPTION_TYPE_SERIAL_MAC_DROP,
-                                    "serial mac deasserted before A_WIDTH bits");
-    require_illegal_suite_exception(EXCEPTION_TYPE_ROW_WRITE_MAC_COLLISION,
-                                    "write and MAC target the same row");
+    require_illegal_suite_exception(EXCEPTION_TYPE_SERIAL_INIT_WITHOUT_COMPUTE,
+                                    "serial init asserted without cen");
+    require_illegal_suite_exception(EXCEPTION_TYPE_SERIAL_COMPUTE_DROP,
+                                    "cen deasserted before A_WIDTH bits");
+    require_illegal_suite_exception(EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION,
+                                    "write and compute target the same B set");
 
     if (collected_exception_count() != ILLEGAL_SUITE_EXPECTED_EXCEPTION_COUNT) begin
       $fatal(1, "%s: collected %0d DUT exception(s), expected %0d",
@@ -247,16 +247,16 @@ task automatic check_illegal_suite_exceptions;
   end
 endtask
 
-// Drive one WRITE_INPUT_LANES-wide write group of random B values for a row and base channel
-task automatic drive_random_weight_group(input int row, input int base);
+// Drive one WRITE_CH_IN-wide write group of random B values for a set and base channel
+task automatic drive_random_b_group(input int set_idx, input int base);
   int unsigned value;
   begin
-    write_set = SET_INDEX_WIDTH'(row);
-    write_input_index = INPUT_INDEX_WIDTH'(base);
-    for (int lane = 0; lane < WRITE_INPUT_LANES; lane++) begin
-      for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
+    wset = BITS_SET'(set_idx);
+    write_ch_in_idx = BITS_CH_IN'(base);
+    for (int ch_offset = 0; ch_offset < WRITE_CH_IN; ch_offset++) begin
+      for (int cho = 0; cho < CH_OUT; cho++) begin
         rng_next(value);
-        b[lane][output_index] = B_WIDTH'(value);
+        b[ch_offset][cho] = B_WIDTH'(value);
       end
     end
     wen = 1'b1;
@@ -264,18 +264,18 @@ task automatic drive_random_weight_group(input int row, input int base);
 endtask
 
 // Mirror a completed DUT write group into the reference model
-task automatic commit_weight_group(input int row, input int base);
+task automatic commit_b_group(input int set_idx, input int base);
   begin
-    for (int lane = 0; lane < WRITE_INPUT_LANES; lane++) begin
-      for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-        model_weights[row][base + lane][output_index] = b[lane][output_index];
+    for (int ch_offset = 0; ch_offset < WRITE_CH_IN; ch_offset++) begin
+      for (int cho = 0; cho < CH_OUT; cho++) begin
+        model_b[set_idx][base + ch_offset][cho] = b[ch_offset][cho];
       end
     end
   end
 endtask
 
-// Compute the expected output for the currently driven activation and row
-task automatic record_expected(input int slot, input int row);
+// Compute the expected output for the current A vector and B set
+task automatic record_expected(input int slot, input int set_idx);
   longint signed acc;
   begin
     // The scoreboard is sized to NUM_ITERS, so launching beyond that is a harness bug
@@ -283,91 +283,91 @@ task automatic record_expected(input int slot, input int row);
       $fatal(1, "%s: expected slot %0d is outside NUM_ITERS=%0d", CASE_NAME, slot, NUM_ITERS);
     end
 
-    expected_row[slot] = row;
+    expected_set[slot] = set_idx;
 
-    for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
+    for (int cho = 0; cho < CH_OUT; cho++) begin
       acc = 0;
-      for (int input_index = 0; input_index < INPUT_LANES; input_index++) begin
-        acc += decode_a(a[input_index]) * decode_b(model_weights[row][input_index][output_index], output_index);
+      for (int chi = 0; chi < CH_IN; chi++) begin
+        acc += decode_a(a[chi]) * decode_b(model_b[set_idx][chi][cho], cho);
       end
-      expected[slot][output_index] = C_WIDTH'(acc);
+      expected[slot][cho] = C_WIDTH'(acc);
     end
   end
 endtask
 
-// Choose a row whose weights are fully valid for the next MAC. Pending MACs do
-// not block more MACs to the same row; they only block background writes
-function automatic int choose_mac_row;
-  static int next_mac_row;
+// Choose a set with valid B data for the next MAC. Pending MACs do
+// not block more MACs to the same set; they only block background writes
+function automatic int choose_cset;
+  static int next_cset;
   int candidate;
   begin
-    choose_mac_row = -1;
-    for (int attempt = 0; attempt < WEIGHT_SETS; attempt++) begin
-      candidate = (next_mac_row + attempt) % WEIGHT_SETS;
-      // A row may be used by MAC only after all write groups of its latest write completed
-      if (row_valid[candidate]) begin
-        // Advance the round-robin cursor only after this call claims a usable row
-        next_mac_row = (candidate + 1) % WEIGHT_SETS;
+    choose_cset = -1;
+    for (int attempt = 0; attempt < NUM_SETS; attempt++) begin
+      candidate = (next_cset + attempt) % NUM_SETS;
+      // A set may be used by MAC only after all write groups of its latest write completed
+      if (set_valid[candidate]) begin
+        // Advance the round-robin cursor only after this call claims a usable set
+        next_cset = (candidate + 1) % NUM_SETS;
         return candidate;
       end
     end
   end
 endfunction
 
-// Start a background row write when possible. This may initialize a previously
-// invalid row or refresh a valid row, but never while a MAC still depends on it
-task automatic maybe_start_write(input int avoid_row);
-  static int next_write_row;
+// Start a background set write when possible. This may initialize a previously
+// invalid set or refresh a valid set, but never while a MAC still depends on it
+task automatic maybe_start_write(input int avoid_set);
+  static int next_wset;
   int candidate;
   begin
-    // A non-negative write_row means a row write is already in progress
-    if (write_row >= 0) begin
+    // A non-negative active_wset means a set write is already in progress
+    if (active_wset >= 0) begin
       return;
     end
 
-    for (int attempt = 0; attempt < WEIGHT_SETS; attempt++) begin
-      candidate = (next_write_row + attempt) % WEIGHT_SETS;
-      // The writer can take any row that is not the current MAC row and has no
-      // in-flight MAC result depending on its old weights
-      if ((candidate != avoid_row) && (row_mac_pending[candidate] == 0)) begin
-        write_row = candidate;
+    for (int attempt = 0; attempt < NUM_SETS; attempt++) begin
+      candidate = (next_wset + attempt) % NUM_SETS;
+      // The writer can take any set that is not the current compute set and has no
+      // in-flight MAC result depending on its old B values
+      if ((candidate != avoid_set) && (pending_results_per_set[candidate] == 0)) begin
+        active_wset = candidate;
         write_base = 0;
-        row_valid[candidate] = 1'b0;
-        next_write_row = (candidate + 1) % WEIGHT_SETS;
+        set_valid[candidate] = 1'b0;
+        next_wset = (candidate + 1) % NUM_SETS;
         return;
       end
     end
   end
 endtask
 
-// Drive the write port for the next wclk edge. This prepares one WRITE_INPUT_LANES
+// Drive the write port for the next wclk edge. This prepares one WRITE_CH_IN
 // write group; finish_write_for_event commits it to the reference model after the edge
-task automatic setup_write_for_event(input int avoid_row);
+task automatic setup_write_for_event(input int avoid_set);
   begin
     wen = 1'b0;
 
-    maybe_start_write(avoid_row);
-    // If a safe background row is reserved, drive the next write group for this wclk edge
-    if ((write_row >= 0) && (write_row != avoid_row)) begin
-      drive_random_weight_group(write_row, write_base);
+    maybe_start_write(avoid_set);
+    // If a safe background set is reserved, drive the next write group for this wclk edge
+    if ((active_wset >= 0) && (active_wset != avoid_set)) begin
+      drive_random_b_group(active_wset, write_base);
     end
   end
 endtask
 
-// Complete the bookkeeping for a prepared wclk edge and mark the row valid once
+// Complete the bookkeeping for a prepared wclk edge and mark the set valid once
 // all write groups have been written
 task automatic finish_write_for_event;
   begin
     // Only commit to the reference model when setup_write_for_event drove wen
     if (wen) begin
-      commit_weight_group(write_row, write_base);
-      write_base += WRITE_INPUT_LANES;
-      // Revalidate the row once the final channel group has reached both models
-      if (write_base >= INPUT_LANES) begin
-        row_valid[write_row] = 1'b1;
-        write_row = -1;
+      commit_b_group(active_wset, write_base);
+      write_base += WRITE_CH_IN;
+      // Revalidate the set once the final channel group has reached both models
+      if (write_base >= CH_IN) begin
+        set_valid[active_wset] = 1'b1;
+        active_wset = -1;
         write_base = 0;
-        completed_row_updates++;
+        completed_set_updates++;
       end
     end
     wen = 1'b0;
@@ -378,17 +378,17 @@ endtask
 task automatic init_scheduler;
   begin
     tb_now = $time;
-    next_m_edge = tb_now + time'(MCLK_PERIOD);
+    next_c_edge = tb_now + time'(CCLK_PERIOD);
     next_w_edge = tb_now + time'(WCLK_PERIOD);
   end
 endtask
 
 // Find the next scheduled clock edge. If both clocks land on the same time, the
 // event raises both edges together
-task automatic peek_next_event(output bit m_edge, output bit w_edge, output time event_time);
+task automatic peek_next_event(output bit c_edge, output bit w_edge, output time event_time);
   begin
-    event_time = (next_m_edge <= next_w_edge) ? next_m_edge : next_w_edge;
-    m_edge = (next_m_edge == event_time);
+    event_time = (next_c_edge <= next_w_edge) ? next_c_edge : next_w_edge;
+    c_edge = (next_c_edge == event_time);
     w_edge = (next_w_edge == event_time);
   end
 endtask
@@ -396,7 +396,7 @@ endtask
 // Advance simulation time, pulse the selected clock edge(s), check any MAC
 // result, then schedule the next edge for each clock that fired
 task automatic finish_prepared_event(
-    input bit m_edge,
+    input bit c_edge,
     input bit w_edge,
     input time event_time,
     input int launched,
@@ -410,9 +410,9 @@ task automatic finish_prepared_event(
       tb_now = event_time;
     end
 
-    // Raise mclk only for events whose next edge is the current event time
-    if (m_edge) begin
-      mclk = 1'b1;
+    // Raise cclk only for events whose next edge is the current event time
+    if (c_edge) begin
+      cclk = 1'b1;
     end
     // Raise wclk only for events whose next edge is the current event time
     if (w_edge) begin
@@ -425,7 +425,7 @@ task automatic finish_prepared_event(
     tb_now = event_time + 1;
 
     // Count coverage when a write edge occurs while any launched MAC has not
-    // produced its result yet. This includes pipeline latency after mac is low
+    // produced its result yet. This includes pipeline latency after cen is low
     if (w_edge && wen && (launched > seen)) begin
       overlapped_write_mac_events++;
     end
@@ -435,8 +435,8 @@ task automatic finish_prepared_event(
       finish_write_for_event();
     end
 
-    // MAC outputs are sampled only on mclk events, matching the DUT output domain
-    if (m_edge) begin
+    // MAC outputs are sampled only on cclk events, matching the DUT output domain
+    if (c_edge) begin
       event_count++;
       // Static result timing marks when the next expected result must match the DUT output bus
       if (checker_result_valid) begin
@@ -445,28 +445,28 @@ task automatic finish_prepared_event(
           $fatal(1, "%s: unexpected extra result at event %0d", CASE_NAME, event_count);
         end
 
-        for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
+        for (int cho = 0; cho < CH_OUT; cho++) begin
           // Each output channel is checked independently against the scoreboard slot
-          if (c[output_index] !== expected[seen][output_index]) begin
+          if (c[cho] !== expected[seen][cho]) begin
             $fatal(1,
                    "%s: op %0d channel %0d event %0d got 0x%0h expected 0x%0h",
-                   CASE_NAME, seen, output_index, event_count, c[output_index], expected[seen][output_index]);
+                   CASE_NAME, seen, cho, event_count, c[cho], expected[seen][cho]);
           end
         end
-        // The result leaving the pipeline releases its row for future writes
-        if (row_mac_pending[expected_row[seen]] <= 0) begin
-          $fatal(1, "%s: row %0d has no pending MAC result to release",
-                 CASE_NAME, expected_row[seen]);
+        // The result leaving the pipeline releases its set for future writes
+        if (pending_results_per_set[expected_set[seen]] <= 0) begin
+          $fatal(1, "%s: set %0d has no pending MAC result to release",
+                 CASE_NAME, expected_set[seen]);
         end
-        row_mac_pending[expected_row[seen]]--;
+        pending_results_per_set[expected_set[seen]]--;
         seen++;
       end
     end
 
-    // Lower mclk and schedule its next rising edge after an mclk event
-    if (m_edge) begin
-      mclk = 1'b0;
-      next_m_edge += time'(MCLK_PERIOD);
+    // Lower cclk and schedule its next rising edge after an cclk event
+    if (c_edge) begin
+      cclk = 1'b0;
+      next_c_edge += time'(CCLK_PERIOD);
     end
     // Lower wclk and schedule its next rising edge after a wclk event
     if (w_edge) begin
@@ -479,12 +479,12 @@ endtask
 // Consume scheduler events without launching a MAC; background writes may still
 // progress on wclk edges
 task automatic run_idle_event(input int launched, inout int seen, inout int event_count);
-  bit m_edge;
+  bit c_edge;
   bit w_edge;
   time event_time;
   begin
-    peek_next_event(m_edge, w_edge, event_time);
-    mac = 1'b0;
+    peek_next_event(c_edge, w_edge, event_time);
+    cen = 1'b0;
     init = 1'b0;
     // Even while MAC is idle, a wclk event can advance a safe background rewrite
     if (w_edge) begin
@@ -492,60 +492,59 @@ task automatic run_idle_event(input int launched, inout int seen, inout int even
     end else begin
       wen = 1'b0;
     end
-    finish_prepared_event(m_edge, w_edge, event_time, launched, seen, event_count);
+    finish_prepared_event(c_edge, w_edge, event_time, launched, seen, event_count);
   end
 endtask
 
-// Bit-parallel mode can launch a new MAC on every mclk edge when a valid row is
-// available. Background writes continue on safe rows in parallel
+// Bit-parallel mode can launch a new MAC on every cclk edge when a valid set is
+// available. Background writes continue on safe sets in parallel
 task automatic run_parallel;
   int launched;
   int seen;
   int event_count;
-  int mac_row;
+  int selected_cset;
   int unsigned noise_value;
-  bit m_edge;
+  bit c_edge;
   bit w_edge;
   time event_time;
   begin
     launched = 0;
     seen = 0;
     event_count = 0;
-    // Initialize the next event time
     init_scheduler();
 
     while ((launched < NUM_ITERS) || (seen < launched)) begin
       // Find what is the next event
-      peek_next_event(m_edge, w_edge, event_time);
-      mac = 1'b0;
+      peek_next_event(c_edge, w_edge, event_time);
+      cen = 1'b0;
       wen = 1'b0;
-      mac_row = -1;
+      selected_cset = -1;
       rng_next(noise_value);
       init = noise_value[0] || (parallel_init_noise_events == 0);
       if (init) begin
         parallel_init_noise_events++;
       end
 
-      // A parallel MAC can be launched only on mclk and only while work remains
-      if (m_edge && (launched < NUM_ITERS)) begin
-        mac_row = choose_mac_row();
-        // If all rows are being rewritten, skip this mclk edge rather than using stale data
-        if (mac_row >= 0) begin
-          randomize_activation();
-          compute_set = SET_INDEX_WIDTH'(mac_row);
-          mac = 1'b1;
-          record_expected(launched, mac_row);
-          row_mac_pending[mac_row]++;
+      // A parallel MAC can be launched only on cclk and only while work remains
+      if (c_edge && (launched < NUM_ITERS)) begin
+        selected_cset = choose_cset();
+        // If all sets are being rewritten, skip this cclk edge rather than using stale data
+        if (selected_cset >= 0) begin
+          randomize_a();
+          cset = BITS_SET'(selected_cset);
+          cen = 1'b1;
+          record_expected(launched, selected_cset);
+          pending_results_per_set[selected_cset]++;
           launched++;
         end
       end
 
-      // A wclk event may rewrite a row, but setup_write_for_event avoids mac_row
+      // A wclk event may rewrite a set, but setup_write_for_event avoids selected_cset
       if (w_edge) begin
-        setup_write_for_event(mac_row);
+        setup_write_for_event(selected_cset);
       end
 
-      finish_prepared_event(m_edge, w_edge, event_time, launched, seen, event_count);
+      finish_prepared_event(c_edge, w_edge, event_time, launched, seen, event_count);
     end
   end
 endtask
@@ -556,28 +555,28 @@ task automatic run_illegal_suite;
     check_test_params();
     #2;
 
-    mac = 1'b0;
+    cen = 1'b0;
     init = 1'b1;
-    tick_mclk_blocking();
+    tick_cclk_blocking();
     init = 1'b0;
 
-    randomize_activation();
-    compute_set = '0;
-    mac = 1'b1;
+    randomize_a();
+    cset = '0;
+    cen = 1'b1;
     init = 1'b1;
-    tick_mclk_blocking();
+    tick_cclk_blocking();
     init = 1'b0;
-    mac = 1'b0;
-    tick_mclk_blocking();
+    cen = 1'b0;
+    tick_cclk_blocking();
 
-    randomize_activation();
-    drive_random_weight_group(0, 0);
-    compute_set = '0;
-    mac = 1'b1;
+    randomize_a();
+    drive_random_b_group(0, 0);
+    cset = '0;
+    cen = 1'b1;
     init = 1'b0;
     tick_wclk_blocking();
     wen = 1'b0;
-    mac = 1'b0;
+    cen = 1'b0;
 
     check_illegal_suite_exceptions();
     $display("[pass] %s illegal suite captured expected DUT exception types", CASE_NAME);
@@ -585,15 +584,15 @@ task automatic run_illegal_suite;
   end
 endtask
 
-// Bit-serial mode holds one activation and row for A_WIDTH mclk edges, while
+// Bit-serial mode holds one A vector and B set for A_WIDTH cclk edges, while
 // still allowing safe background writes between and during those cycles
 task automatic run_serial;
   int launched;
   int seen;
   int event_count;
-  int mac_row;
-  int m_edges_seen;
-  bit m_edge;
+  int selected_cset;
+  int c_edges_seen;
+  bit c_edge;
   bit w_edge;
   time event_time;
   begin
@@ -603,71 +602,71 @@ task automatic run_serial;
     init_scheduler();
 
     for (int op = 0; op < NUM_ITERS; op++) begin
-      mac_row = choose_mac_row();
-      while (mac_row < 0) begin
+      selected_cset = choose_cset();
+      while (selected_cset < 0) begin
         run_idle_event(launched, seen, event_count);
-        mac_row = choose_mac_row();
+        selected_cset = choose_cset();
       end
 
-      randomize_activation();
-      compute_set = SET_INDEX_WIDTH'(mac_row);
-      record_expected(launched, mac_row);
-      row_mac_pending[mac_row]++;
+      randomize_a();
+      cset = BITS_SET'(selected_cset);
+      record_expected(launched, selected_cset);
+      pending_results_per_set[selected_cset]++;
 
       launched++;
-      m_edges_seen = 0;
-      while (m_edges_seen < A_WIDTH) begin
-        peek_next_event(m_edge, w_edge, event_time);
-        mac = 1'b1;
-        init = (m_edges_seen == 0);
-        // While serial MAC is active, background writes must avoid the active MAC row
+      c_edges_seen = 0;
+      while (c_edges_seen < A_WIDTH) begin
+        peek_next_event(c_edge, w_edge, event_time);
+        cen = 1'b1;
+        init = (c_edges_seen == 0);
+        // While serial MAC is active, background writes must avoid the compute set
         if (w_edge) begin
-          setup_write_for_event(mac_row);
+          setup_write_for_event(selected_cset);
         end else begin
           wen = 1'b0;
         end
-        finish_prepared_event(m_edge, w_edge, event_time, launched, seen, event_count);
-        // Count only mclk edges toward the A_WIDTH bit-serial MAC duration
-        if (m_edge) begin
-          m_edges_seen++;
+        finish_prepared_event(c_edge, w_edge, event_time, launched, seen, event_count);
+        // Count only cclk edges toward the A_WIDTH bit-serial MAC duration
+        if (c_edge) begin
+          c_edges_seen++;
         end
       end
 
-      mac = 1'b0;
+      cen = 1'b0;
       while (seen < launched) begin
-        peek_next_event(m_edge, w_edge, event_time);
-        mac = 1'b0;
+        peek_next_event(c_edge, w_edge, event_time);
+        cen = 1'b0;
         init = 1'b0;
         // While draining the MAC pipeline, safe background writes can continue
         if (w_edge) begin
-          setup_write_for_event(mac_row);
+          setup_write_for_event(selected_cset);
         end else begin
           wen = 1'b0;
         end
-        finish_prepared_event(m_edge, w_edge, event_time, launched, seen, event_count);
+        finish_prepared_event(c_edge, w_edge, event_time, launched, seen, event_count);
       end
     end
   end
 endtask
 
-// Multi-row cases are expected to exercise the intended stress path: at least
-// one complete row rewrite and at least one write edge while MAC is active
+// Multi-set cases are expected to exercise the intended stress path: at least
+// one complete set rewrite and at least one write edge while MAC is active
 task automatic check_stress_coverage;
   begin
     // Parallel cases intentionally toggle init as ignored noise
     if (!IS_SERIAL && (parallel_init_noise_events == 0)) begin
       $fatal(1, "%s: no parallel init noise was injected", CASE_NAME);
     end
-    // Single-row cases allow writes only when no MAC result is pending, so they
-    // do not need the multi-row overlap coverage requirement
-    if (WEIGHT_SETS > 1) begin
-      // A passing multi-row test should have completed at least one full row update
-      if (completed_row_updates == 0) begin
-        $fatal(1, "%s: no background row updates completed", CASE_NAME);
+    // Single-set cases allow writes only when no MAC result is pending, so they
+    // do not need the multi-set overlap coverage requirement
+    if (NUM_SETS > 1) begin
+      // A passing multi-set test should have completed at least one full set update
+      if (completed_set_updates == 0) begin
+        $fatal(1, "%s: no background set updates completed", CASE_NAME);
       end
-      // A passing multi-row test should include true write/MAC overlap
+      // A passing multi-set test should include true write/MAC overlap
       if (overlapped_write_mac_events == 0) begin
-        $fatal(1, "%s: no weight write occurred while mac was active", CASE_NAME);
+        $fatal(1, "%s: no write overlapped a pending MAC", CASE_NAME);
       end
     end
   end

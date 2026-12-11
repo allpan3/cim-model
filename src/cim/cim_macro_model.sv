@@ -1,54 +1,55 @@
 // Behavioral CIM macro model for CIMIntMacroWrapper
 `include "cim_typedefs.svh"
 
-// CIMIntMacroModel stores weight sets and computes bit-parallel or bit-serial MAC results against A
+// CIMIntMacroModel stores B sets and computes bit-parallel or bit-serial MAC results against A
 module CIMIntMacroModel #(
-    parameter int unsigned INPUT_LANES = 64,
-    parameter int unsigned OUTPUT_LANES = 8,
-    parameter int unsigned WEIGHT_SETS = 18,
+    parameter int unsigned CH_IN = 64,
+    parameter int unsigned CH_OUT = 8,
+    parameter int unsigned NUM_SETS = 18,
     parameter int unsigned A_WIDTH = 4,              // Bit-width of A operand (the streaming operand)
     parameter int unsigned B_WIDTH = 4,              // Base bit-width of B operand (the stored operand)
     parameter int unsigned C_WIDTH = 20,             // Bit-width of the output result; This determines the max supported precision for A
-    parameter int unsigned WRITE_INPUT_LANES = 1,          // Number of input lanes written per cycle when writing B
-    parameter int unsigned MAC_LATENCY = 1,          // Latency to produce C; for bit-serial, this is the latency for a single bit's MAC, the total latency would be this plus A_WIDTH-1
+    parameter int unsigned WRITE_CH_IN = 1,          // Number of consecutive input channels per B write
+    // MAC_LATENCY counts cclk cycles for a parallel MAC or one bit of a serial MAC.
+    // One A_WIDTH-bit serial MAC takes A_WIDTH + MAC_LATENCY - 1 cycles, counting the first input edge.
+    parameter int unsigned MAC_LATENCY = 1,
     parameter cim_mode_t MODE = CIM_MODE_BIT_SERIAL, // Select bit-parallel or bit-serial MAC behavior
-    localparam int unsigned INPUT_INDEX_WIDTH = (INPUT_LANES <= 1) ? 1 : $clog2(INPUT_LANES),  // Number of bits needed to index the B operand when writing; note when WRITE_INPUT_LANES > 1, contiguous addresses are written
-    localparam int unsigned SET_INDEX_WIDTH  = (WEIGHT_SETS <= 1) ? 1 : $clog2(WEIGHT_SETS)               // Number of bits needed to index weight sets
+    localparam int unsigned BITS_CH_IN = (CH_IN <= 1) ? 1 : $clog2(CH_IN),  // Number of bits in the starting input-channel index
+    localparam int unsigned BITS_SET   = (NUM_SETS <= 1) ? 1 : $clog2(NUM_SETS)               // Number of bits needed to index the B sets
 ) (
     input  logic                  wclk,
-    input  logic                  mclk,
-    input  logic [A_WIDTH-1:0]    a [INPUT_LANES],               // Activation operand sampled directly while mac is high
-    input  logic [B_WIDTH-1:0]    b [WRITE_INPUT_LANES][OUTPUT_LANES],    // Row-major stored-operand block to be written
+    input  logic                  cclk,
+    input  logic [A_WIDTH-1:0]    a [CH_IN],               // Operand A sampled while cen is high
+    input  logic [B_WIDTH-1:0]    b [WRITE_CH_IN][CH_OUT],    // Row-major stored-operand block to be written
     input  logic                  wen,
-    input  logic                  mac,                     // Signals the start of an MAC op, no need to stay high for the mac pipeline; for bit-serial, this performs one-bit mac; for bit-parallel, this performs an A_WIDTHxB_WIDTH mac
-    input  logic                  init,                    // Serial: marks the first partial result when mac is high; ignored by bit-parallel
+    input  logic                  cen,                     // Compute enable: one MAC in parallel mode or one bit of A in serial mode
+    input  logic                  init,                    // Serial: marks the first partial result when cen is high; ignored by bit-parallel
     input  logic                  a_signed,
-    input  logic                  b_signed [OUTPUT_LANES],       // Each output lane can have different signedness, which is needed to support wider signed B computation
-    input  logic [INPUT_INDEX_WIDTH-1:0] write_input_index,                    // Input channel written across all output lanes
-    input  logic [SET_INDEX_WIDTH-1:0]   write_set,                    // Weight set selected for writing B
-    input  logic [SET_INDEX_WIDTH-1:0]   compute_set,                    // Weight set selected for MAC computation
-    output logic [C_WIDTH-1:0]    c [OUTPUT_LANES]
+    input  logic                  b_signed [CH_OUT],       // Each output channel can have different signedness, which is needed to support wider signed B computation
+    input  logic [BITS_CH_IN-1:0] write_ch_in_idx,                    // First input channel written in wset
+    input  logic [BITS_SET-1:0]   wset,                    // B set selected for writing
+    input  logic [BITS_SET-1:0]   cset,                    // B set selected for computation
+    output logic [C_WIDTH-1:0]    c [CH_OUT]
 );
 // synthesis translate_off
   import CIMExceptionPkg::*;
-
   // Stored B data
-  logic [B_WIDTH-1:0] b_mem [WEIGHT_SETS][INPUT_LANES][OUTPUT_LANES];
+  logic [B_WIDTH-1:0] b_mem [NUM_SETS][CH_IN][CH_OUT];
 
   // -- Write logic for B
   always_ff @(posedge wclk) begin
     if (wen) begin
-      for (int write_input_offset = 0; write_input_offset < WRITE_INPUT_LANES; write_input_offset++) begin : chan_in
-        for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin : chan_out
-          b_mem[write_set][write_input_index + INPUT_INDEX_WIDTH'(write_input_offset)][output_index] <= b[write_input_offset][output_index];
+      for (int ch_offset = 0; ch_offset < WRITE_CH_IN; ch_offset++) begin : chan_in
+        for (int cho = 0; cho < CH_OUT; cho++) begin : chan_out
+          b_mem[wset][write_ch_in_idx + BITS_CH_IN'(ch_offset)][cho] <= b[ch_offset][cho];
         end
       end
     end
   end
 
-  // Weight set selected for the current MAC operation
-  logic [B_WIDTH-1:0] b_mac [INPUT_LANES][OUTPUT_LANES];
-  assign b_mac = b_mem[compute_set];
+  // B set selected for the current MAC operation
+  logic [B_WIDTH-1:0] b_mac [CH_IN][CH_OUT];
+  assign b_mac = b_mem[cset];
 
   // Report model protocol violations as fatal unless a collection test asks to log and keep going
   task automatic report_model_violation(input string exception_type, input string message);
@@ -63,8 +64,8 @@ module CIMIntMacroModel #(
 
   // Simulation checker for weight-set write/MAC exclusion in the behavioral model
   always @(posedge wclk) begin
-    if (wen && mac && (write_set == compute_set)) begin
-      report_model_violation(EXCEPTION_TYPE_ROW_WRITE_MAC_COLLISION, $sformatf("CIMIntMacroModel weight-set protocol violation: write and MAC target set %0d while both enables are high", write_set));
+    if (wen && cen && (wset == cset)) begin
+      report_model_violation(EXCEPTION_TYPE_SET_WRITE_COMPUTE_COLLISION, $sformatf("CIMIntMacroModel weight-set protocol violation: write and MAC target set %0d while both enables are high", wset));
     end
   end
 
@@ -74,7 +75,7 @@ module CIMIntMacroModel #(
 
       // Keep one extra bit so unsigned*unsigned and mixed signedness products
       // can share one signed internal representation without losing the top bit.
-      localparam int unsigned MAC_RES_WIDTH = A_WIDTH + B_WIDTH + $clog2(INPUT_LANES) + 1;
+      localparam int unsigned MAC_RES_WIDTH = A_WIDTH + B_WIDTH + $clog2(CH_IN) + 1;
 
       function automatic logic [MAC_RES_WIDTH-1:0] mac_product(
           input logic [A_WIDTH-1:0] a_val,
@@ -111,49 +112,49 @@ module CIMIntMacroModel #(
         end
       endfunction
 
-      logic [MAC_RES_WIDTH-1:0] mac_res [OUTPUT_LANES];
+      logic [MAC_RES_WIDTH-1:0] mac_res [CH_OUT];
       // Compute MAC
       always_comb begin
-        for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin : mac_output_lanes
-          mac_res[output_index] = '0;
-          for (int input_index = 0; input_index < INPUT_LANES; input_index++) begin : mac_input_lanes
-            mac_res[output_index] += mac_product(a[input_index], b_mac[input_index][output_index], b_signed[output_index]);
+        for (int cho = 0; cho < CH_OUT; cho++) begin : mac_ch_out
+          mac_res[cho] = '0;
+          for (int chi = 0; chi < CH_IN; chi++) begin : mac_ch_in
+            mac_res[cho] += mac_product(a[chi], b_mac[chi][cho], b_signed[cho]);
           end
         end
       end
 
-      logic [MAC_RES_WIDTH-1:0] mac_pipe [MAC_LATENCY][OUTPUT_LANES];
+      logic [MAC_RES_WIDTH-1:0] mac_pipe [MAC_LATENCY][CH_OUT];
       // Signedness is sampled with each issued MAC and used when the delayed
       // result is extended, so it must be pipelined with mac_pipe.
-      logic mac_signed_pipe [MAC_LATENCY][OUTPUT_LANES];
+      logic mac_signed_pipe [MAC_LATENCY][CH_OUT];
 
-      always_ff @(posedge mclk) begin
-        for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-          mac_pipe[0][output_index] <= mac_res[output_index];
-          mac_signed_pipe[0][output_index] <= a_signed || b_signed[output_index];
+      always_ff @(posedge cclk) begin
+        for (int cho = 0; cho < CH_OUT; cho++) begin
+          mac_pipe[0][cho] <= mac_res[cho];
+          mac_signed_pipe[0][cho] <= a_signed || b_signed[cho];
         end
 
         for (int stage = 1; stage < MAC_LATENCY; stage++) begin
-          for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-            mac_pipe[stage][output_index] <= mac_pipe[stage-1][output_index];
-            mac_signed_pipe[stage][output_index] <= mac_signed_pipe[stage-1][output_index];
+          for (int cho = 0; cho < CH_OUT; cho++) begin
+            mac_pipe[stage][cho] <= mac_pipe[stage-1][cho];
+            mac_signed_pipe[stage][cho] <= mac_signed_pipe[stage-1][cho];
           end
         end
       end
 
       // Assign outputs
-      for (genvar output_index = 0; output_index < OUTPUT_LANES; output_index++) begin : assign_c
+      for (genvar cho = 0; cho < CH_OUT; cho++) begin : assign_c
         // When either operand is signed, the MAC result is treated as signed
-        assign c[output_index] = extend_mac_result(mac_pipe[MAC_LATENCY-1][output_index], mac_signed_pipe[MAC_LATENCY-1][output_index]);
+        assign c[cho] = extend_mac_result(mac_pipe[MAC_LATENCY-1][cho], mac_signed_pipe[MAC_LATENCY-1][cho]);
       end
 
     end else if (MODE == CIM_MODE_BIT_SERIAL) begin : gen_bit_serial
 
       // The number of pipeline stages between the start of MAC operation and when the result is ready for accumulation
       localparam int unsigned MAC_NUM_STAGES = MAC_LATENCY - 1;
-      // In bit-serial mode, adder tree accumulates B_WIDTH bits of multiply result across all input lanes.
+      // In bit-serial mode, adder tree accumulates B_WIDTH bits of multiply result across all input channels.
       // Keep one extra bit so the signed MSB partial sum can be negated without overflowing.
-      localparam int unsigned MAC_RES_WIDTH = B_WIDTH + $clog2(INPUT_LANES) + 1;
+      localparam int unsigned MAC_RES_WIDTH = B_WIDTH + $clog2(CH_IN) + 1;
 
       localparam int unsigned BITS_A_BIT_IDX = (A_WIDTH <= 1) ? 1 : $clog2(A_WIDTH);
       localparam logic [BITS_A_BIT_IDX-1:0] A_MSB_IDX = BITS_A_BIT_IDX'(A_WIDTH - 1);
@@ -162,12 +163,12 @@ module CIMIntMacroModel #(
 
       // init selects the MSB for the current cycle and marks this MAC input as
       // the first partial result of a new accumulation stream.
-      assign active_bit_idx = (init && mac) ? A_MSB_IDX : bit_idx;
+      assign active_bit_idx = (init && cen) ? A_MSB_IDX : bit_idx;
 
-      // When init and mac overlap, the counter restarts for the accepted stream
+      // When init and cen overlap, the counter restarts for the accepted stream
       // and immediately advances to the next bit.
-      always_ff @(posedge mclk) begin
-        if (mac) begin
+      always_ff @(posedge cclk) begin
+        if (cen) begin
           if (init) begin
             if (A_MSB_IDX != '0) begin
               bit_idx <= A_MSB_IDX - BITS_A_BIT_IDX'(1);
@@ -193,7 +194,7 @@ module CIMIntMacroModel #(
         end
       endfunction
 
-      // For signed A, the MSB has negative weight. Compute the same partial sum
+      // For signed A, the MSB contributes a negative term. Compute the same partial sum
       // as the other bits, then negate the whole sum before the shared adder path.
       function automatic logic [MAC_RES_WIDTH-1:0] apply_a_sign_bit(
           input logic [MAC_RES_WIDTH-1:0] partial_sum,
@@ -218,43 +219,43 @@ module CIMIntMacroModel #(
       endfunction
 
       // Partial MAC result for the current bit position of A
-      logic [MAC_RES_WIDTH-1:0] mac_res [OUTPUT_LANES];
+      logic [MAC_RES_WIDTH-1:0] mac_res [CH_OUT];
       // Signedness must travel with the partial result because a new stream can
       // enter before the previous stream has retired through the MAC pipeline.
-      logic mac_res_signed [OUTPUT_LANES];
+      logic mac_res_signed [CH_OUT];
 
       always_comb begin
-        for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-          mac_res_signed[output_index] = a_signed || b_signed[output_index];
+        for (int cho = 0; cho < CH_OUT; cho++) begin
+          mac_res_signed[cho] = a_signed || b_signed[cho];
         end
       end
 
       // Compute MAC
       always_comb begin
-        for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin : mac_output_lanes
-          mac_res[output_index] = '0;
-          for (int input_index = 0; input_index < INPUT_LANES; input_index++) begin : mac_input_lanes
-            if (a[input_index][active_bit_idx]) begin
-              mac_res[output_index] += extend_b_for_mac(b_mac[input_index][output_index], b_signed[output_index]);
+        for (int cho = 0; cho < CH_OUT; cho++) begin : mac_ch_out
+          mac_res[cho] = '0;
+          for (int chi = 0; chi < CH_IN; chi++) begin : mac_ch_in
+            if (a[chi][active_bit_idx]) begin
+              mac_res[cho] += extend_b_for_mac(b_mac[chi][cho], b_signed[cho]);
             end
           end
-          mac_res[output_index] = apply_a_sign_bit(mac_res[output_index], active_bit_idx == A_MSB_IDX);
+          mac_res[cho] = apply_a_sign_bit(mac_res[cho], active_bit_idx == A_MSB_IDX);
         end
       end
 
       // Accumulator
-      logic [C_WIDTH-1:0] acc [OUTPUT_LANES];
+      logic [C_WIDTH-1:0] acc [CH_OUT];
 
       // Case when the MAC result is accumulated in the same cycle
       if (MAC_NUM_STAGES == 0) begin : gen_no_mac_pipe
 
-        always_ff @(posedge mclk) begin
-          for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-            if (mac) begin
+        always_ff @(posedge cclk) begin
+          for (int cho = 0; cho < CH_OUT; cho++) begin
+            if (cen) begin
               if (init) begin
-                acc[output_index] <= extend_acc_in(mac_res[output_index], mac_res_signed[output_index]);
+                acc[cho] <= extend_acc_in(mac_res[cho], mac_res_signed[cho]);
               end else begin
-                acc[output_index] <= (acc[output_index] << 1) + extend_acc_in(mac_res[output_index], mac_res_signed[output_index]);
+                acc[cho] <= (acc[cho] << 1) + extend_acc_in(mac_res[cho], mac_res_signed[cho]);
               end
             end
           end
@@ -266,43 +267,43 @@ module CIMIntMacroModel #(
       // marker travels with the partial sum so the accumulator overwrites when
       // the first delayed partial result retires.
       else begin : gen_mac_pipe
-        logic [MAC_RES_WIDTH-1:0] mac_pipe [MAC_NUM_STAGES][OUTPUT_LANES];
+        logic [MAC_RES_WIDTH-1:0] mac_pipe [MAC_NUM_STAGES][CH_OUT];
         // acc_en_pipe is the delayed MAC input-enable. It lets the accumulator
-        // accept the pipeline tail after mac deasserts; callers must still avoid
+        // accept the pipeline tail after cen deasserts; callers must still avoid
         // bubbles inside the serial input stream.
         logic acc_en_pipe [MAC_NUM_STAGES];
         logic mac_init_pipe [MAC_NUM_STAGES];
         // Signedness belongs to the partial result, not the current interface
         // controls; it is pipelined so overlapping streams extend correctly.
-        logic mac_signed_pipe [MAC_NUM_STAGES][OUTPUT_LANES];
+        logic mac_signed_pipe [MAC_NUM_STAGES][CH_OUT];
 
         // Propagate the partial-result pipeline. init travels with the partial
         // result so it initializes the accumulator when that result retires.
-        always_ff @(posedge mclk) begin
-          acc_en_pipe[0] <= mac;
-          mac_init_pipe[0] <= init && mac;
-          for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-            mac_pipe[0][output_index] <= mac_res[output_index];
-            mac_signed_pipe[0][output_index] <= mac_res_signed[output_index];
+        always_ff @(posedge cclk) begin
+          acc_en_pipe[0] <= cen;
+          mac_init_pipe[0] <= init && cen;
+          for (int cho = 0; cho < CH_OUT; cho++) begin
+            mac_pipe[0][cho] <= mac_res[cho];
+            mac_signed_pipe[0][cho] <= mac_res_signed[cho];
           end
 
           for (int stage = 1; stage < MAC_NUM_STAGES; stage++) begin
             acc_en_pipe[stage] <= acc_en_pipe[stage-1];
             mac_init_pipe[stage] <= mac_init_pipe[stage-1];
-            for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-              mac_pipe[stage][output_index] <= mac_pipe[stage-1][output_index];
-              mac_signed_pipe[stage][output_index] <= mac_signed_pipe[stage-1][output_index];
+            for (int cho = 0; cho < CH_OUT; cho++) begin
+              mac_pipe[stage][cho] <= mac_pipe[stage-1][cho];
+              mac_signed_pipe[stage][cho] <= mac_signed_pipe[stage-1][cho];
             end
           end
         end
 
-        always_ff @(posedge mclk) begin
-          for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
+        always_ff @(posedge cclk) begin
+          for (int cho = 0; cho < CH_OUT; cho++) begin
             if (acc_en_pipe[MAC_NUM_STAGES-1]) begin
               if (mac_init_pipe[MAC_NUM_STAGES-1]) begin
-                acc[output_index] <= extend_acc_in(mac_pipe[MAC_NUM_STAGES-1][output_index], mac_signed_pipe[MAC_NUM_STAGES-1][output_index]);
+                acc[cho] <= extend_acc_in(mac_pipe[MAC_NUM_STAGES-1][cho], mac_signed_pipe[MAC_NUM_STAGES-1][cho]);
               end else begin
-                acc[output_index] <= (acc[output_index] << 1) + extend_acc_in(mac_pipe[MAC_NUM_STAGES-1][output_index], mac_signed_pipe[MAC_NUM_STAGES-1][output_index]);
+                acc[cho] <= (acc[cho] << 1) + extend_acc_in(mac_pipe[MAC_NUM_STAGES-1][cho], mac_signed_pipe[MAC_NUM_STAGES-1][cho]);
               end
             end
           end

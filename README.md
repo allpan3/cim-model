@@ -1,43 +1,15 @@
 # Voyager CIM SystemVerilog model
 
-The compute-in-memory (CIM) macro multiplies an activation vector by a matrix
-of resident weights. Each output lane returns the dot product of the vector
-with one column of weights.
-[CIMIntElement](src/cim/cim_element.sv) instantiates the macro wrapper and
-supports wider operands by splitting them into slices and accumulating the
-partial results. The same file defines
-`CIMIntElementPacked` for callers that use packed ports.
+These SystemVerilog models simulate compute-in-memory (CIM) macros that multiply an A vector by a B matrix.
 
-## Hardware design
+## Design hierarchy
 
-1. **Wrapper.** `CIMIntMacroWrapper` defines the weight-write and compute
-   interfaces. To load weights, assert `wen` on a rising `wclk` edge and
-   supply `b`, the destination `write_set`, and the starting row
-   `write_input_index`. To compute, assert `mac` on a rising `mclk` edge
-   with activation vector `a` and weight set `compute_set`.
-   In bit-serial mode, hold `a` and `compute_set` stable and keep `mac` high for
-   `A_WIDTH` consecutive edges, with `init` high on the first edge.
-   [Wrapper RTL](src/cim/cim_macro_wrapper.sv)
+1. **Wrapper.** `CIMIntMacroWrapper` defines the ports, parameters, and signaling rules that all macro implementations share.
+2. **Macro model.** `CIMIntMacroModel` supports bit-parallel and bit-serial computation. `CIMVanillaMacro` is an example that models a bit-serial CIM macro.
+3. **Adaptor.** `CIMVanillaMacroAdapter` translates between the wrapper interface and the SRAM macro's pins.
+4. **CIM element.** `CIMIntElement` adapts the widths of operands A and B and returns C. Each input lane maps to one macro input channel. An output lane combines as many macro output channels as one B value needs.
 
-2. **Adapter.** Selecting `CIM_MACRO_WRAPPER_IMPL_CIM_MACRO_1` instantiates
-   `CIMVanillaMacroAdapter`. It packs one row of weights into `DIN`, drives
-   the macro's active-low enables, and sends one activation bit per input
-   lane on each compute cycle, least significant bit first. The adapter
-   assumes synchronous write and compute clocks because the macro has one
-   clock input. [Adapter RTL](src/cim/cim_macro_1.sv)
-
-3. **Macro model.** `CIMVanillaMacro` computes unsigned dot products using
-   one weight set stored in SRAM. Each high bit on `IN` selects a row. For each output lane, the
-   macro sums the selected weights and combines the sum with the partial
-   result from earlier bits. The adapter supplies a final compute edge to
-   transfer the completed dot products to `DOUT`, then maps them onto the
-   wrapper's output lanes `c`. [Macro RTL](src/cim/cim_macro_1.sv)
-
-The wrapper's default selection, `CIM_MACRO_WRAPPER_IMPL_MODEL`, instantiates
-`CIMIntMacroModel` directly. This behavioral model supports multiple weight
-sets, bit-parallel and bit-serial computation, and independently configurable
-signedness for the activation vector and each output lane's weights.
-[Behavioral model RTL](src/cim/cim_macro_model.sv)
+Each B set is a `CH_IN × CH_OUT` matrix. `wset` selects the matrix to update. A write starts at the input channel selected by `write_ch_in_idx` and covers `WRITE_CH_IN` consecutive input channels across all output channels. `WRITE_CH_IN` must divide `CH_IN`. `cset` selects the matrix multiplied by A. A simultaneous write and computation must select different sets.
 
 ## Install the test tools
 

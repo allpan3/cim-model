@@ -410,29 +410,29 @@ module CIMIntElement #(
   // ---------------------------------------------------------------------------
 
   CIMIntMacroWrapper #(
-      .INPUT_LANES(MACRO_INPUT_LANES),
-      .OUTPUT_LANES(MACRO_OUTPUT_LANES),
-      .WEIGHT_SETS(WEIGHT_SETS),
+      .CH_IN(MACRO_INPUT_LANES),
+      .CH_OUT(MACRO_OUTPUT_LANES),
+      .NUM_SETS(WEIGHT_SETS),
       .A_WIDTH(BASE_A_WIDTH),
       .B_WIDTH(BASE_B_WIDTH),
       .C_WIDTH(BASE_C_WIDTH),
-      .WRITE_INPUT_LANES(MACRO_WRITE_INPUT_LANES),
+      .WRITE_CH_IN(MACRO_WRITE_INPUT_LANES),
       .MAC_LATENCY(MAC_LATENCY),
       .MODE(MODE),
       .IMPL(MACRO_IMPL)
   ) macro_wrapper (
       .wclk(wclk),
-      .mclk(mclk),
+      .cclk(mclk),
       .a(macro_wrapper_a),
       .b(macro_wrapper_b),
       .wen(wen),
-      .mac(macro_wrapper_mac),
+      .cen(macro_wrapper_mac),
       .init(macro_wrapper_init),
       .a_signed(macro_wrapper_a_signed),
       .b_signed(macro_wrapper_b_signed),
-      .write_input_index(write_input_index),
-      .write_set(write_set),
-      .compute_set(compute_set),
+      .write_ch_in_idx(write_input_index),
+      .wset(write_set),
+      .cset(compute_set),
       .c(macro_wrapper_c)
   );
 

@@ -5,18 +5,18 @@
 /* verilator lint_off WIDTHTRUNC */
 // CIMVanillaMacro models the concrete bit-serial SRAM-backed macro used by CIM macro 1
 module CIMVanillaMacro #(
-    parameter int unsigned INPUT_LANES  = 256,      //MAC input dimension
-    parameter int unsigned OUTPUT_LANES = 64,       //MAC output dimension
+    parameter int unsigned CIN  = 256,      //MAC input dimension
+    parameter int unsigned COUT = 64,       //MAC output dimension
     parameter int unsigned W_BITS        = 4,
     parameter int unsigned A_BITS        = 4,
-    parameter int unsigned DIN_BITS     = OUTPUT_LANES*W_BITS,
-    parameter int unsigned ADD_BITS     = $clog2(INPUT_LANES) + W_BITS,
+    parameter int unsigned DIN_BITS     = COUT*W_BITS,
+    parameter int unsigned ADD_BITS     = $clog2(CIN) + W_BITS,
     parameter int unsigned PSUM_BITS    = ADD_BITS + A_BITS,
-    parameter int unsigned DOUT_BITS    = PSUM_BITS * OUTPUT_LANES
+    parameter int unsigned DOUT_BITS    = PSUM_BITS * COUT
 )(
-    input wire [INPUT_LANES-1:0] IN,      //bit-serial input activations
+    input wire [CIN-1:0] IN,      //bit-serial input activations
     input wire [DIN_BITS-1:0] DIN,     //SRAM write bit-width
-    input wire [$clog2(INPUT_LANES)-1:0]   WADDR,
+    input wire [$clog2(CIN)-1:0]   WADDR,
     input wire CLK,
     input wire WEN,               //Write enable, low active
     input wire CEN,               //Compute enable, low active
@@ -25,7 +25,7 @@ module CIMVanillaMacro #(
 // synthesis translate_off
     logic [$clog2(A_BITS+1)-1:0] bit_cnt;
 
-    logic [DIN_BITS-1:0] WSRAM [INPUT_LANES];
+    logic [DIN_BITS-1:0] WSRAM [CIN];
     logic [DOUT_BITS-1:0] PSUM;
     always @ (posedge CLK) begin
         if (~WEN) begin
@@ -42,15 +42,15 @@ module CIMVanillaMacro #(
         end
     end
 
-    logic [ADD_BITS-1:0] ADD_RES [OUTPUT_LANES];
+    logic [ADD_BITS-1:0] ADD_RES [COUT];
     genvar gv_i;
     generate
-    for (gv_i = 0; gv_i < OUTPUT_LANES; gv_i++) begin : g_add
+    for (gv_i = 0; gv_i < COUT; gv_i++) begin : g_add
         always_comb begin
             ADD_RES[gv_i] = '0;
-            for (int input_index = 0; input_index < INPUT_LANES; input_index++) begin
-                if (IN[input_index]) begin
-                    ADD_RES[gv_i] += WSRAM[input_index][gv_i*W_BITS +: W_BITS];   //assume unsigned addition for simplicity
+            for (int k = 0; k < CIN; k++) begin
+                if (IN[k]) begin
+                    ADD_RES[gv_i] += WSRAM[k][gv_i*W_BITS +: W_BITS];   //assume unsigned addition for simplicity
                 end
             end
         end
@@ -58,7 +58,7 @@ module CIMVanillaMacro #(
     endgenerate
 
     generate
-    for (gv_i = 0; gv_i < OUTPUT_LANES; gv_i++) begin : g_dout
+    for (gv_i = 0; gv_i < COUT; gv_i++) begin : g_dout
         always @ (posedge CLK) begin
             if (~CEN) begin
                 PSUM[gv_i*PSUM_BITS +: PSUM_BITS] <=
@@ -79,37 +79,37 @@ endmodule
 
 // CIMVanillaMacroAdapter maps the canonical wrapper interface toward a generic real macro shape
 module CIMVanillaMacroAdapter #(
-    parameter int unsigned INPUT_LANES = 64,
-    parameter int unsigned OUTPUT_LANES = 8,
-    parameter int unsigned WEIGHT_SETS = 1,
+    parameter int unsigned CH_IN = 64,
+    parameter int unsigned CH_OUT = 8,
+    parameter int unsigned NUM_SETS = 1,
     parameter int unsigned A_WIDTH = 4,
     parameter int unsigned B_WIDTH = 4,
     parameter int unsigned C_WIDTH = 20,
-    parameter int unsigned WRITE_INPUT_LANES = 1,
+    parameter int unsigned WRITE_CH_IN = 1,
     parameter int unsigned MAC_LATENCY = 1,
     parameter cim_mode_t MODE = CIM_MODE_BIT_SERIAL,
-    localparam int unsigned INPUT_INDEX_WIDTH = (INPUT_LANES <= 1) ? 1 : $clog2(INPUT_LANES),
-    localparam int unsigned SET_INDEX_WIDTH = (WEIGHT_SETS <= 1) ? 1 : $clog2(WEIGHT_SETS)
+    localparam int unsigned BITS_CH_IN = (CH_IN <= 1) ? 1 : $clog2(CH_IN),
+    localparam int unsigned BITS_SET = (NUM_SETS <= 1) ? 1 : $clog2(NUM_SETS)
 ) (
     input  logic                  wclk,
-    input  logic                  mclk,
-    input  logic [A_WIDTH-1:0]    a [INPUT_LANES],
-    input  logic [B_WIDTH-1:0]    b [WRITE_INPUT_LANES][OUTPUT_LANES],
+    input  logic                  cclk,
+    input  logic [A_WIDTH-1:0]    a [CH_IN],
+    input  logic [B_WIDTH-1:0]    b [WRITE_CH_IN][CH_OUT],
     input  logic                  wen,
-    input  logic                  mac,
+    input  logic                  cen,
     input  logic                  init,
     input  logic                  a_signed,
-    input  logic                  b_signed [OUTPUT_LANES],
-    input  logic [INPUT_INDEX_WIDTH-1:0] write_input_index,
-    input  logic [SET_INDEX_WIDTH-1:0]   write_set,
-    input  logic [SET_INDEX_WIDTH-1:0]   compute_set,
-    output logic [C_WIDTH-1:0]    c [OUTPUT_LANES]
+    input  logic                  b_signed [CH_OUT],
+    input  logic [BITS_CH_IN-1:0] write_ch_in_idx,
+    input  logic [BITS_SET-1:0]   wset,
+    input  logic [BITS_SET-1:0]   cset,
+    output logic [C_WIDTH-1:0]    c [CH_OUT]
 );
 
-  localparam int unsigned GENERIC_DIN_BITS = OUTPUT_LANES * B_WIDTH;
-  localparam int unsigned GENERIC_ADD_BITS = $clog2(INPUT_LANES) + B_WIDTH;
+  localparam int unsigned GENERIC_DIN_BITS = CH_OUT * B_WIDTH;
+  localparam int unsigned GENERIC_ADD_BITS = $clog2(CH_IN) + B_WIDTH;
   localparam int unsigned GENERIC_PSUM_BITS = GENERIC_ADD_BITS + A_WIDTH;
-  localparam int unsigned GENERIC_DOUT_BITS = GENERIC_PSUM_BITS * OUTPUT_LANES;
+  localparam int unsigned GENERIC_DOUT_BITS = GENERIC_PSUM_BITS * CH_OUT;
   localparam int unsigned BITS_A_BIT_IDX = (A_WIDTH <= 1) ? 1 : $clog2(A_WIDTH);
   localparam logic [BITS_A_BIT_IDX-1:0] A_LAST_IDX = BITS_A_BIT_IDX'(A_WIDTH - 1);
 
@@ -117,23 +117,23 @@ module CIMVanillaMacroAdapter #(
   logic [BITS_A_BIT_IDX-1:0] bit_idx = '0;
   logic flush_pending = 1'b0;
   logic internal_compute;
-  logic [INPUT_LANES-1:0] generic_in;
+  logic [CH_IN-1:0] generic_in;
   logic [GENERIC_DIN_BITS-1:0] generic_din;
   logic [GENERIC_DOUT_BITS-1:0] generic_dout;
-  logic [INPUT_INDEX_WIDTH-1:0] generic_write_input_index;
+  logic [BITS_CH_IN-1:0] generic_write_ch_in_idx;
   logic generic_clk;
   logic generic_wen_n;
   logic generic_cen_n;
 
-  assign active_bit_idx = (init && mac) ? '0 : bit_idx;
-  assign internal_compute = mac || flush_pending;
-  assign generic_clk = mclk | wclk;  // Vanilla macro has one shared write/compute clock
-  assign generic_write_input_index = write_input_index;
+  assign active_bit_idx = (init && cen) ? '0 : bit_idx;
+  assign internal_compute = cen || flush_pending;
+  assign generic_clk = cclk | wclk;  // Vanilla macro has one shared write/compute clock
+  assign generic_write_ch_in_idx = write_ch_in_idx;
   assign generic_wen_n = ~wen;
   assign generic_cen_n = ~internal_compute;
 
-  always_ff @(posedge mclk) begin
-    if (mac) begin
+  always_ff @(posedge cclk) begin
+    if (cen) begin
       if (init) begin
         if (A_WIDTH > 1) begin
           bit_idx <= BITS_A_BIT_IDX'(1);
@@ -158,29 +158,29 @@ module CIMVanillaMacroAdapter #(
 
   always_comb begin
     generic_in = '0;
-    for (int input_index = 0; input_index < INPUT_LANES; input_index++) begin
-      if (mac) begin
-        generic_in[input_index] = a[input_index][active_bit_idx];
+    for (int chi = 0; chi < CH_IN; chi++) begin
+      if (cen) begin
+        generic_in[chi] = a[chi][active_bit_idx];
       end
     end
   end
 
   always_comb begin
     generic_din = '0;
-    for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-      generic_din[output_index*B_WIDTH +: B_WIDTH] = b[0][output_index];
+    for (int cho = 0; cho < CH_OUT; cho++) begin
+      generic_din[cho*B_WIDTH +: B_WIDTH] = b[0][cho];
     end
   end
 
   CIMVanillaMacro #(
-      .INPUT_LANES(INPUT_LANES),
-      .OUTPUT_LANES(OUTPUT_LANES),
+      .CIN(CH_IN),
+      .COUT(CH_OUT),
       .W_BITS(B_WIDTH),
       .A_BITS(A_WIDTH)
   ) cim_macro (
       .IN(generic_in),
       .DIN(generic_din),
-      .WADDR(generic_write_input_index),
+      .WADDR(generic_write_ch_in_idx),
       .CLK(generic_clk),
       .WEN(generic_wen_n),
       .CEN(generic_cen_n),
@@ -188,18 +188,18 @@ module CIMVanillaMacroAdapter #(
   );
 
   always_comb begin
-    for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-      c[output_index] = C_WIDTH'(generic_dout[output_index*GENERIC_PSUM_BITS +: GENERIC_PSUM_BITS]);
+    for (int cho = 0; cho < CH_OUT; cho++) begin
+      c[cho] = C_WIDTH'(generic_dout[cho*GENERIC_PSUM_BITS +: GENERIC_PSUM_BITS]);
     end
   end
 
 `ifndef SYNTHESIS
   initial begin
-    if (WEIGHT_SETS != 1) begin
-      $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires WEIGHT_SETS == 1");
+    if (NUM_SETS != 1) begin
+      $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires NUM_SETS == 1");
     end
-    if (WRITE_INPUT_LANES != 1) begin
-      $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires WRITE_INPUT_LANES == 1");
+    if (WRITE_CH_IN != 1) begin
+      $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires WRITE_CH_IN == 1");
     end
     if (MODE != CIM_MODE_BIT_SERIAL) begin
       $fatal(1, "CIMVanillaMacroAdapter: CIM macro 1 adapter requires bit-serial mode");
@@ -210,24 +210,24 @@ module CIMVanillaMacroAdapter #(
   end
 
   // Signed canonical controls are unsupported by the generic macro shape
-  always @(posedge mclk) begin
-    if (mac && a_signed) begin
+  always @(posedge cclk) begin
+    if (cen && a_signed) begin
       $error("CIMVanillaMacroAdapter: a_signed must stay low");
     end
-    for (int output_index = 0; output_index < OUTPUT_LANES; output_index++) begin
-      if (mac && b_signed[output_index]) begin
-        $error("CIMVanillaMacroAdapter: b_signed[%0d] must stay low", output_index);
+    for (int cho = 0; cho < CH_OUT; cho++) begin
+      if (cen && b_signed[cho]) begin
+        $error("CIMVanillaMacroAdapter: b_signed[%0d] must stay low", cho);
       end
     end
-    if (mac && (compute_set != '0)) begin
-      $error("CIMVanillaMacroAdapter: compute_set must stay zero because the vanilla macro has a single B set");
+    if (cen && (cset != '0)) begin
+      $error("CIMVanillaMacroAdapter: cset must stay zero because the vanilla macro has a single B set");
     end
   end
 
-  // The generic macro has one CLK, so write traffic is assumed synchronous to mclk
+  // The generic macro has one CLK, so write traffic is assumed synchronous to cclk
   always @(posedge wclk) begin
-    if (wen && (write_set != '0)) begin
-      $error("CIMVanillaMacroAdapter: write_set must stay zero because the vanilla macro has a single B set");
+    if (wen && (wset != '0)) begin
+      $error("CIMVanillaMacroAdapter: wset must stay zero because the vanilla macro has a single B set");
     end
   end
 `endif

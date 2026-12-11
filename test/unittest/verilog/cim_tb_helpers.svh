@@ -1,9 +1,9 @@
 // Shared CIM testbench helpers for generated Verilator harnesses
-// Include this inside a generated test module after defining CASE_NAME, INPUT_LANES,
-// WEIGHT_SETS, A_WIDTH, NUM_ITERS, MCLK_PERIOD, and WCLK_PERIOD
+// Include this inside a generated test module after defining CASE_NAME, CH_IN,
+// NUM_SETS, A_WIDTH, NUM_ITERS, CCLK_PERIOD, and WCLK_PERIOD
 
-localparam int unsigned INPUT_INDEX_WIDTH = (INPUT_LANES <= 1) ? 1 : $clog2(INPUT_LANES);
-localparam int unsigned SET_INDEX_WIDTH = (WEIGHT_SETS <= 1) ? 1 : $clog2(WEIGHT_SETS);
+localparam int unsigned BITS_CH_IN = (CH_IN <= 1) ? 1 : $clog2(CH_IN);
+localparam int unsigned BITS_SET = (NUM_SETS <= 1) ? 1 : $clog2(NUM_SETS);
 localparam int unsigned DEFAULT_RNG_SEED = 32'h1;
 
 int unsigned rng_state;
@@ -31,7 +31,7 @@ endtask
 // Reject common generated parameters that would make scheduling ambiguous
 task automatic check_common_test_params;
   begin
-    if ((MCLK_PERIOD <= 1) || (WCLK_PERIOD <= 1)) begin
+    if ((CCLK_PERIOD <= 1) || (WCLK_PERIOD <= 1)) begin
       $fatal(1, "%s: clock periods must be greater than one tick", CASE_NAME);
     end
     if (NUM_ITERS == 0) begin
@@ -40,13 +40,13 @@ task automatic check_common_test_params;
   end
 endtask
 
-// Generate one random activation vector on the a interface
-task automatic randomize_activation;
+// Generate a random A vector
+task automatic randomize_a;
   int unsigned value;
   begin
-    for (int input_index = 0; input_index < INPUT_LANES; input_index++) begin
+    for (int chi = 0; chi < CH_IN; chi++) begin
       rng_next(value);
-      a[input_index] = A_WIDTH'(value);
+      a[chi] = A_WIDTH'(value);
     end
   end
 endtask

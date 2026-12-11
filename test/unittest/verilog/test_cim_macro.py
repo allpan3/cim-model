@@ -39,13 +39,13 @@ class Inst:
     a_signed: bool
     b_signed_mask: int
     mac_latency: int
-    write_input_lanes: int
+    write_ch_in: int
     iterations: int
-    mclk_period: int
+    cclk_period: int
     wclk_period: int
-    input_lanes: int = 4
-    output_lanes: int = 2
-    weight_sets: int = 2
+    ch_in: int = 4
+    ch_out: int = 2
+    num_sets: int = 2
     a_width: int = 4
     b_width: int = 4
     c_width: int = 16
@@ -60,9 +60,9 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=1,
-        write_input_lanes=1,
+        write_ch_in=1,
         iterations=24,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
     ),
     Inst(
@@ -71,9 +71,9 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=4,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=28,
-        mclk_period=7,
+        cclk_period=7,
         wclk_period=11,
     ),
     Inst(
@@ -82,34 +82,34 @@ CASES = (
         a_signed=True,
         b_signed_mask=0b11,
         mac_latency=2,
-        write_input_lanes=4,
+        write_ch_in=4,
         iterations=24,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=9,
     ),
     Inst(
-        name="generic_parallel_signed_rows4_lat3_wb2",
+        name="generic_parallel_signed_sets4_lat3_wb2",
         mode=MODE_PARALLEL,
         a_signed=True,
         b_signed_mask=0b11,
         mac_latency=3,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=36,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=11,
-        weight_sets=4,
+        num_sets=4,
     ),
     Inst(
-        name="generic_parallel_unsigned_single_row_lat2_wb2",
+        name="generic_parallel_unsigned_single_set_lat2_wb2",
         mode=MODE_PARALLEL,
         a_signed=False,
         b_signed_mask=0,
         mac_latency=2,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=16,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
-        weight_sets=1,
+        num_sets=1,
     ),
     Inst(
         name="generic_parallel_equal_clocks_mixed_b",
@@ -117,9 +117,9 @@ CASES = (
         a_signed=False,
         b_signed_mask=0b01,
         mac_latency=2,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=20,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=6,
     ),
     Inst(
@@ -128,23 +128,23 @@ CASES = (
         a_signed=True,
         b_signed_mask=0,
         mac_latency=2,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=20,
-        mclk_period=4,
+        cclk_period=4,
         wclk_period=8,
     ),
     Inst(
-        name="generic_parallel_rows3_chout4_mixed_b_min_c",
+        name="generic_parallel_sets3_chout4_mixed_b_min_c",
         mode=MODE_PARALLEL,
         a_signed=False,
         b_signed_mask=0b1010,
         mac_latency=3,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=30,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=8,
-        output_lanes=4,
-        weight_sets=3,
+        ch_out=4,
+        num_sets=3,
         c_width=10,
     ),
     Inst(
@@ -153,12 +153,12 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=2,
-        write_input_lanes=1,
+        write_ch_in=1,
         iterations=12,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=6,
-        input_lanes=1,
-        output_lanes=3,
+        ch_in=1,
+        ch_out=3,
         c_width=9,
     ),
     Inst(
@@ -167,27 +167,27 @@ CASES = (
         a_signed=True,
         b_signed_mask=0b101,
         mac_latency=3,
-        write_input_lanes=1,
+        write_ch_in=1,
         iterations=18,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=9,
-        input_lanes=3,
-        output_lanes=3,
+        ch_in=3,
+        ch_out=3,
         b_width=5,
         c_width=11,
     ),
     Inst(
-        name="generic_parallel_rows5_wb5_latency5",
+        name="generic_parallel_sets5_wb5_latency5",
         mode=MODE_PARALLEL,
         a_signed=True,
         b_signed_mask=0b01,
         mac_latency=5,
-        write_input_lanes=5,
+        write_ch_in=5,
         iterations=24,
-        mclk_period=7,
+        cclk_period=7,
         wclk_period=11,
-        input_lanes=5,
-        weight_sets=5,
+        ch_in=5,
+        num_sets=5,
         c_width=11,
     ),
     Inst(
@@ -196,9 +196,9 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=1,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=10,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
     ),
     Inst(
@@ -207,9 +207,9 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=3,
-        write_input_lanes=1,
+        write_ch_in=1,
         iterations=10,
-        mclk_period=7,
+        cclk_period=7,
         wclk_period=10,
     ),
     Inst(
@@ -218,9 +218,9 @@ CASES = (
         a_signed=True,
         b_signed_mask=0b11,
         mac_latency=3,
-        write_input_lanes=4,
+        write_ch_in=4,
         iterations=10,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=11,
     ),
     Inst(
@@ -229,9 +229,9 @@ CASES = (
         a_signed=True,
         b_signed_mask=0b10,
         mac_latency=2,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=12,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=10,
         a_width=1,
     ),
@@ -241,11 +241,11 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=1,
-        write_input_lanes=1,
+        write_ch_in=1,
         iterations=8,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
-        input_lanes=1,
+        ch_in=1,
         a_width=1,
         c_width=6,
     ),
@@ -255,26 +255,26 @@ CASES = (
         a_signed=True,
         b_signed_mask=0b10,
         mac_latency=3,
-        write_input_lanes=1,
+        write_ch_in=1,
         iterations=8,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=10,
-        input_lanes=3,
+        ch_in=3,
         b_width=5,
         c_width=11,
     ),
     Inst(
-        name="generic_serial_latency5_rows5_wb5",
+        name="generic_serial_latency5_sets5_wb5",
         mode=MODE_SERIAL,
         a_signed=True,
         b_signed_mask=0b11,
         mac_latency=5,
-        write_input_lanes=5,
+        write_ch_in=5,
         iterations=8,
-        mclk_period=7,
+        cclk_period=7,
         wclk_period=11,
-        input_lanes=5,
-        weight_sets=5,
+        ch_in=5,
+        num_sets=5,
         c_width=11,
     ),
     Inst(
@@ -283,11 +283,11 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=3,
-        write_input_lanes=1,
+        write_ch_in=1,
         iterations=10,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=5,
-        weight_sets=1,
+        num_sets=1,
         c_width=10,
         impl=IMPL_MACRO_1,
     ),
@@ -297,13 +297,13 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=3,
-        write_input_lanes=1,
+        write_ch_in=1,
         iterations=8,
-        mclk_period=6,
+        cclk_period=6,
         wclk_period=6,
-        input_lanes=8,
-        output_lanes=3,
-        weight_sets=1,
+        ch_in=8,
+        ch_out=3,
+        num_sets=1,
         c_width=11,
         impl=IMPL_MACRO_1,
     ),
@@ -313,9 +313,9 @@ CASES = (
         a_signed=False,
         b_signed_mask=0,
         mac_latency=1,
-        write_input_lanes=2,
+        write_ch_in=2,
         iterations=1,
-        mclk_period=5,
+        cclk_period=5,
         wclk_period=7,
         test_kind=TEST_EXCEPTION,
     ),
@@ -347,18 +347,18 @@ def impl_label(case: Inst) -> str:
 
 # Catch parameter combinations that the shared SV harness cannot model correctly
 def validate_case(case: Inst) -> None:
-    if case.input_lanes <= 0 or case.output_lanes <= 0 or case.weight_sets <= 0:
+    if case.ch_in <= 0 or case.ch_out <= 0 or case.num_sets <= 0:
         raise ValueError(f"{case.name}: dimensions must be positive")
     if case.a_width <= 0 or case.b_width <= 0 or case.c_width <= 0:
         raise ValueError(f"{case.name}: widths must be positive")
-    if case.write_input_lanes <= 0 or case.mac_latency <= 0:
-        raise ValueError(f"{case.name}: WRITE_INPUT_LANES and MAC_LATENCY must be positive")
+    if case.write_ch_in <= 0 or case.mac_latency <= 0:
+        raise ValueError(f"{case.name}: WRITE_CH_IN and MAC_LATENCY must be positive")
     if case.iterations <= 0:
         raise ValueError(f"{case.name}: iterations must be positive")
-    if case.mclk_period <= 1 or case.wclk_period <= 1:
+    if case.cclk_period <= 1 or case.wclk_period <= 1:
         raise ValueError(f"{case.name}: clock periods must be greater than one tick")
-    if case.b_signed_mask < 0 or case.b_signed_mask >= (1 << case.output_lanes):
-        raise ValueError(f"{case.name}: B signedness mask exceeds OUTPUT_LANES")
+    if case.b_signed_mask < 0 or case.b_signed_mask >= (1 << case.ch_out):
+        raise ValueError(f"{case.name}: B signedness mask exceeds CH_OUT")
     if case.test_kind not in {TEST_NORMAL, TEST_EXCEPTION}:
         raise ValueError(f"{case.name}: unknown test kind {case.test_kind}")
     if case.impl not in {IMPL_MODEL, IMPL_MACRO_1}:
@@ -366,18 +366,18 @@ def validate_case(case: Inst) -> None:
     if case.impl == IMPL_MACRO_1:
         if case.mode != MODE_SERIAL:
             raise ValueError(f"{case.name}: macro1 requires bit-serial mode")
-        if case.input_lanes <= 1:
-            raise ValueError(f"{case.name}: macro1 requires INPUT_LANES greater than one")
+        if case.ch_in <= 1:
+            raise ValueError(f"{case.name}: macro1 requires CH_IN greater than one")
         if case.a_signed or case.b_signed_mask != 0:
             raise ValueError(f"{case.name}: macro1 wrapper cases must be unsigned")
-        if case.weight_sets != 1:
-            raise ValueError(f"{case.name}: macro1 requires WEIGHT_SETS=1")
-        if case.write_input_lanes != 1:
-            raise ValueError(f"{case.name}: macro1 requires WRITE_INPUT_LANES=1")
+        if case.num_sets != 1:
+            raise ValueError(f"{case.name}: macro1 requires NUM_SETS=1")
+        if case.write_ch_in != 1:
+            raise ValueError(f"{case.name}: macro1 requires WRITE_CH_IN=1")
         if case.mac_latency < 3:
             raise ValueError(f"{case.name}: macro1 requires MAC_LATENCY >= 3")
-        if case.mclk_period != case.wclk_period:
-            raise ValueError(f"{case.name}: macro1 requires equal mclk and wclk periods")
+        if case.cclk_period != case.wclk_period:
+            raise ValueError(f"{case.name}: macro1 requires equal cclk and wclk periods")
 
 
 # Emit a tiny top module that binds one parameter set to the shared SV harness
@@ -387,21 +387,21 @@ def tb_text(case: Inst) -> str:
     is_serial = case.mode == MODE_SERIAL
     return f"""module {TOP};
   localparam string CASE_NAME = \"{case.name}\";
-  localparam int unsigned INPUT_LANES = {case.input_lanes};
-  localparam int unsigned OUTPUT_LANES = {case.output_lanes};
-  localparam int unsigned WEIGHT_SETS = {case.weight_sets};
+  localparam int unsigned CH_IN = {case.ch_in};
+  localparam int unsigned CH_OUT = {case.ch_out};
+  localparam int unsigned NUM_SETS = {case.num_sets};
   localparam int unsigned A_WIDTH = {case.a_width};
   localparam int unsigned B_WIDTH = {case.b_width};
   localparam int unsigned C_WIDTH = {case.c_width};
-  localparam int unsigned WRITE_INPUT_LANES = {case.write_input_lanes};
+  localparam int unsigned WRITE_CH_IN = {case.write_ch_in};
   localparam int unsigned MAC_LATENCY = {case.mac_latency};
   localparam cim_mode_t INST_MODE = {case.mode};
   localparam cim_macro_wrapper_impl_t INST_IMPL = {case.impl};
   localparam bit A_SIGNED = {sv_bit(case.a_signed)};
-  localparam bit [OUTPUT_LANES-1:0] B_SIGNED_MASK = {sv_mask(case.output_lanes, case.b_signed_mask)};
+  localparam bit [CH_OUT-1:0] B_SIGNED_MASK = {sv_mask(case.ch_out, case.b_signed_mask)};
   localparam bit IS_SERIAL = {sv_bit(is_serial)};
   localparam int unsigned NUM_ITERS = {case.iterations};
-  localparam int unsigned MCLK_PERIOD = {case.mclk_period};
+  localparam int unsigned CCLK_PERIOD = {case.cclk_period};
   localparam int unsigned WCLK_PERIOD = {case.wclk_period};
   localparam int unsigned TEST_KIND = {case.test_kind};
 
